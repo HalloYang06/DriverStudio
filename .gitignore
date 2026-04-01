@@ -1,0 +1,11 @@
+build/
+build_phasea/
+cmake-build-*/
+.idea/
+
+*.user
+*.obj
+*.o
+*.exe
+*.dll
+*.log

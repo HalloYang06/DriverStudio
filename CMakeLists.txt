@@ -1,51 +1,66 @@
-cmake_minimum_required(VERSION 4.1)
-project(DriverStudio)
+﻿cmake_minimum_required(VERSION 3.21)
+project(DriverStudio VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-set(CMAKE_PREFIX_PATH "C:/Qt/Tools/CMake_64/bin")
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Test)
 
-find_package(Qt6 COMPONENTS
-        Core
-        Gui
-        Widgets
-        REQUIRED)
-
-add_executable(DriverStudio main.cpp)
-target_link_libraries(DriverStudio
-        Qt::Core
-        Qt::Gui
-        Qt::Widgets
+set(DRIVER_STUDIO_SOURCES
+    src/main.cpp
+    src/core/bus_session_config.cpp
+    src/core/bus_types.cpp
+    src/transport/serial_rtu_transport.cpp
+    src/transport/can_transport.cpp
+    src/transport/ethercat_transport.cpp
+    src/transport/simulated_transport.cpp
+    src/protocol/modbus_rtu_adapter.cpp
+    src/protocol/canopen_adapter.cpp
+    src/protocol/ethercat_coe_adapter.cpp
+    src/factory/transport_factory.cpp
+    src/factory/protocol_adapter_factory.cpp
+    src/service/session_service.cpp
+    src/service/simulation_data_source.cpp
+    src/ui/main_window.cpp
 )
 
-if (WIN32 AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
-    set(DEBUG_SUFFIX)
-    if (MSVC AND CMAKE_BUILD_TYPE MATCHES "Debug")
-        set(DEBUG_SUFFIX "d")
-    endif ()
-    set(QT_INSTALL_PATH "${CMAKE_PREFIX_PATH}")
-    if (NOT EXISTS "${QT_INSTALL_PATH}/bin")
-        set(QT_INSTALL_PATH "${QT_INSTALL_PATH}/..")
-        if (NOT EXISTS "${QT_INSTALL_PATH}/bin")
-            set(QT_INSTALL_PATH "${QT_INSTALL_PATH}/..")
-        endif ()
-    endif ()
-    if (EXISTS "${QT_INSTALL_PATH}/plugins/platforms/qwindows${DEBUG_SUFFIX}.dll")
-        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E make_directory
-                "$<TARGET_FILE_DIR:${PROJECT_NAME}>/plugins/platforms/")
-        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy
-                "${QT_INSTALL_PATH}/plugins/platforms/qwindows${DEBUG_SUFFIX}.dll"
-                "$<TARGET_FILE_DIR:${PROJECT_NAME}>/plugins/platforms/")
-    endif ()
-    foreach (QT_LIB Core Gui Widgets)
-        add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy
-                "${QT_INSTALL_PATH}/bin/Qt6${QT_LIB}${DEBUG_SUFFIX}.dll"
-                "$<TARGET_FILE_DIR:${PROJECT_NAME}>")
-    endforeach (QT_LIB)
+add_executable(DriverStudio ${DRIVER_STUDIO_SOURCES})
+
+target_include_directories(DriverStudio PRIVATE src)
+target_link_libraries(DriverStudio PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
+
+enable_testing()
+
+set(TEST_SOURCES
+    tests/test_main.cpp
+    src/core/bus_session_config.cpp
+    src/core/bus_types.cpp
+    src/transport/serial_rtu_transport.cpp
+    src/transport/can_transport.cpp
+    src/transport/ethercat_transport.cpp
+    src/transport/simulated_transport.cpp
+    src/protocol/modbus_rtu_adapter.cpp
+    src/protocol/canopen_adapter.cpp
+    src/protocol/ethercat_coe_adapter.cpp
+    src/factory/transport_factory.cpp
+    src/factory/protocol_adapter_factory.cpp
+    src/service/session_service.cpp
+    src/service/simulation_data_source.cpp
+)
+
+add_executable(DriverStudioTests ${TEST_SOURCES})
+target_include_directories(DriverStudioTests PRIVATE src tests)
+target_link_libraries(DriverStudioTests PRIVATE Qt6::Core Qt6::Test)
+
+add_test(NAME phase_a_unit_tests COMMAND DriverStudioTests)
+
+if (WIN32)
+    set(TEST_RUNTIME_PATH
+        "C:/Qt/6.11.0/mingw_64/bin;C:/Qt/Tools/mingw1310_64/bin;$ENV{PATH}")
+    set_tests_properties(phase_a_unit_tests PROPERTIES
+        ENVIRONMENT "PATH=${TEST_RUNTIME_PATH}")
 endif ()
+
