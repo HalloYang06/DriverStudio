@@ -1,8 +1,10 @@
 ﻿#include <QtTest>
 
 #include "core/bus_session_config.h"
+#include "core/canopen_codec.h"
 #include "core/modbus_rtu_codec.h"
 #include "factory/transport_factory.h"
+#include "protocol/canopen_adapter.h"
 #include "protocol/modbus_rtu_adapter.h"
 #include "service/session_service.h"
 #include "transport/simulated_transport.h"
@@ -26,7 +28,7 @@ void BusSessionConfigTest::roundTripShouldKeepCoreFields()
     config.can.channel = "can1";
 
     QString error;
-    auto parsed = BusSessionConfig::fromJson(config.toJson(), &error);
+    const auto parsed = BusSessionConfig::fromJson(config.toJson(), &error);
 
     QVERIFY2(parsed.has_value(), qPrintable(error));
     QCOMPARE(parsed->busType, BusType::Can);
@@ -44,7 +46,7 @@ void BusSessionConfigTest::fromJsonShouldRejectInvalidNodeId()
     json["nodeId"] = 0;
 
     QString error;
-    auto parsed = BusSessionConfig::fromJson(json, &error);
+    const auto parsed = BusSessionConfig::fromJson(json, &error);
 
     QVERIFY(!parsed.has_value());
     QVERIFY(error.contains("nodeId"));
@@ -137,28 +139,81 @@ void ModbusRtuAdapterTest::parseExceptionShouldMapError()
     QVERIFY(parsed.errorMessage.contains("非法数据地址"));
 }
 
+class CanopenAdapterTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void buildRequestShouldGenerateParseableFrame();
+    void parseResponseShouldDecodeWords();
+    void parseErrorResponseShouldMapMessage();
+};
+
+void CanopenAdapterTest::buildRequestShouldGenerateParseableFrame()
+{
+    CanopenAdapter adapter;
+
+    Command command;
+    command.nodeId = 2;
+    command.commandCode = 0x40;
+    command.index = 0x2000;
+    command.words = {0x0000};
+
+    const ByteBuffer raw = adapter.buildRequest(command);
+    QVERIFY(!raw.isEmpty());
+
+    CanopenWireFrame frame;
+    QString error;
+    QVERIFY2(parseCanopenFrame(raw, 0xCA, &frame, &error), qPrintable(error));
+    QCOMPARE(frame.nodeId, static_cast<quint8>(2));
+    QCOMPARE(frame.commandCode, static_cast<quint8>(0x40));
+    QCOMPARE(frame.index, static_cast<quint16>(0x2000));
+    QCOMPARE(frame.words, QVector<quint16>({0x0000}));
+}
+
+void CanopenAdapterTest::parseResponseShouldDecodeWords()
+{
+    CanopenAdapter adapter;
+
+    CanopenWireFrame frame;
+    frame.nodeId = 2;
+    frame.commandCode = 0x1A;
+    frame.status = 0;
+    frame.index = 0x1A00;
+    frame.words = {1500, 45, 50, 0};
+
+    const ByteBuffer raw = buildCanopenFrame(0xCB, frame);
+    const ProtocolResponse parsed = adapter.parseResponse(raw);
+
+    QVERIFY(parsed.success);
+    QCOMPARE(parsed.functionCode, static_cast<quint8>(0x1A));
+    QCOMPARE(parsed.words.size(), 4);
+    QCOMPARE(parsed.words.at(0), static_cast<quint16>(1500));
+}
+
+void CanopenAdapterTest::parseErrorResponseShouldMapMessage()
+{
+    CanopenAdapter adapter;
+
+    CanopenWireFrame frame;
+    frame.nodeId = 2;
+    frame.commandCode = 0x40;
+    frame.status = 0x10;
+    frame.index = 0x9999;
+
+    const ByteBuffer raw = buildCanopenFrame(0xCB, frame);
+    const ProtocolResponse parsed = adapter.parseResponse(raw);
+
+    QVERIFY(!parsed.success);
+    QCOMPARE(parsed.errorCode, 0x10);
+    QVERIFY(parsed.errorMessage.contains("对象不存在"));
+}
+
 class SimulatedTransportTest : public QObject {
     Q_OBJECT
 
 private slots:
-    void canOpenSendReceiveShouldWork();
     void receiveShouldTimeoutWhenQueueIsEmpty();
 };
-
-void SimulatedTransportTest::canOpenSendReceiveShouldWork()
-{
-    SimulatedTransport transport;
-    BusSessionConfig config;
-    config.busType = BusType::Can;
-
-    QVERIFY(transport.open(config));
-    QVERIFY(transport.send(ByteBuffer("01030000")));
-
-    auto buffer = transport.receive(1);
-    QVERIFY(buffer.has_value());
-    QVERIFY(buffer->startsWith("SIM_ACK:CAN"));
-    QCOMPARE(transport.pendingFrameCount(), 0);
-}
 
 void SimulatedTransportTest::receiveShouldTimeoutWhenQueueIsEmpty()
 {
@@ -168,7 +223,7 @@ void SimulatedTransportTest::receiveShouldTimeoutWhenQueueIsEmpty()
     QVERIFY(transport.open(config));
 
     QString error;
-    auto buffer = transport.receive(1, &error);
+    const auto buffer = transport.receive(1, &error);
 
     QVERIFY(!buffer.has_value());
     QVERIFY(!error.isEmpty());
@@ -243,6 +298,103 @@ void Rs485SessionLoopTest::writeMultipleShouldUpdateConsecutiveRegisters()
     QCOMPARE(readResp.words, QVector<quint16>({11, 22, 33}));
 }
 
+class CanSessionLoopTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void nmtSdoPdoAndEmcyShouldFormClosedLoop();
+    void missingObjectShouldReturnMappedError();
+};
+
+void CanSessionLoopTest::nmtSdoPdoAndEmcyShouldFormClosedLoop()
+{
+    BusSessionConfig config;
+    config.busType = BusType::Can;
+    config.nodeId = 2;
+
+    SessionService service;
+    QString error;
+    QVERIFY2(service.start(config, true, &error), qPrintable(error));
+
+    Command nmt;
+    nmt.commandCode = 0x01;
+    nmt.index = 0x0000;
+    nmt.words = {1};
+    ProtocolResponse nmtResp;
+    QVERIFY2(service.sendCommand(nmt, &nmtResp, &error), qPrintable(error));
+    QCOMPARE(nmtResp.words.first(), static_cast<quint16>(1));
+
+    Command writeSdo;
+    writeSdo.commandCode = 0x23;
+    writeSdo.index = 0x3000;
+    writeSdo.words = {0, 555};
+    ProtocolResponse writeResp;
+    QVERIFY2(service.sendCommand(writeSdo, &writeResp, &error), qPrintable(error));
+
+    Command readSdo;
+    readSdo.commandCode = 0x40;
+    readSdo.index = 0x3000;
+    readSdo.words = {0};
+    ProtocolResponse readResp;
+    QVERIFY2(service.sendCommand(readSdo, &readResp, &error), qPrintable(error));
+    QCOMPARE(readResp.words.size(), 2);
+    QCOMPARE(readResp.words.at(1), static_cast<quint16>(555));
+
+    Command rpdo;
+    rpdo.commandCode = 0x20;
+    rpdo.index = 0x1600;
+    rpdo.words = {1500};
+    ProtocolResponse rpdoResp;
+    QVERIFY2(service.sendCommand(rpdo, &rpdoResp, &error), qPrintable(error));
+
+    Command tpdo;
+    tpdo.commandCode = 0x1A;
+    tpdo.index = 0x1A00;
+    ProtocolResponse tpdoResp;
+    QVERIFY2(service.sendCommand(tpdo, &tpdoResp, &error), qPrintable(error));
+    QVERIFY(tpdoResp.words.size() >= 4);
+    QVERIFY(tpdoResp.words.at(0) >= 1500);
+
+    Command inject;
+    inject.commandCode = 0x81;
+    inject.index = 0x1001;
+    inject.words = {0x2310};
+    ProtocolResponse injectResp;
+    QVERIFY2(service.sendCommand(inject, &injectResp, &error), qPrintable(error));
+
+    Command readEmcy;
+    readEmcy.commandCode = 0x80;
+    readEmcy.index = 0x1003;
+    ProtocolResponse emcyResp;
+    QVERIFY2(service.sendCommand(readEmcy, &emcyResp, &error), qPrintable(error));
+    QCOMPARE(emcyResp.words.first(), static_cast<quint16>(0x2310));
+
+    ProtocolResponse emcyResp2;
+    error.clear();
+    QVERIFY(!service.sendCommand(readEmcy, &emcyResp2, &error));
+    QVERIFY(error.contains("EMCY"));
+}
+
+void CanSessionLoopTest::missingObjectShouldReturnMappedError()
+{
+    BusSessionConfig config;
+    config.busType = BusType::Can;
+    config.nodeId = 2;
+
+    SessionService service;
+    QString error;
+    QVERIFY2(service.start(config, true, &error), qPrintable(error));
+
+    Command readSdo;
+    readSdo.commandCode = 0x40;
+    readSdo.index = 0x9999;
+    readSdo.words = {0};
+
+    ProtocolResponse response;
+    QVERIFY(!service.sendCommand(readSdo, &response, &error));
+    QVERIFY(error.contains("对象不存在"));
+}
+
 int main(int argc, char **argv)
 {
     int status = 0;
@@ -251,24 +403,28 @@ int main(int argc, char **argv)
         BusSessionConfigTest tc;
         status |= QTest::qExec(&tc, argc, argv);
     }
-
     {
         TransportFactoryTest tc;
         status |= QTest::qExec(&tc, argc, argv);
     }
-
     {
         ModbusRtuAdapterTest tc;
         status |= QTest::qExec(&tc, argc, argv);
     }
-
+    {
+        CanopenAdapterTest tc;
+        status |= QTest::qExec(&tc, argc, argv);
+    }
     {
         SimulatedTransportTest tc;
         status |= QTest::qExec(&tc, argc, argv);
     }
-
     {
         Rs485SessionLoopTest tc;
+        status |= QTest::qExec(&tc, argc, argv);
+    }
+    {
+        CanSessionLoopTest tc;
         status |= QTest::qExec(&tc, argc, argv);
     }
 

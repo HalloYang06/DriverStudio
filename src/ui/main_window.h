@@ -19,18 +19,33 @@ public:
 
 private slots:
     void onConnectClicked();
+
     void onReadHoldingClicked();
     void onWriteSingleClicked();
     void onWriteMultipleClicked();
-    void onMonitorClicked();
-    void onMonitorTick();
+    void onRs485MonitorClicked();
+    void onRs485MonitorTick();
+
+    void onCanNmtClicked();
+    void onCanReadSdoClicked();
+    void onCanWriteSdoClicked();
+    void onCanRpdoWriteClicked();
+    void onCanTpdoReadClicked();
+    void onCanHeartbeatClicked();
+    void onCanInjectEmcyClicked();
+    void onCanReadEmcyClicked();
+    void onCanMonitorClicked();
+    void onCanMonitorTick();
+
     void onTelemetryTick();
 
 private:
     BusSessionConfig buildConfig() const;
     bool ensureRs485Connected() const;
+    bool ensureCanConnected() const;
     bool executeCommand(const Command &command, const QString &operationName);
     void setModbusControlsEnabled(bool enabled);
+    void setCanControlsEnabled(bool enabled);
     void refreshStatus(const QString &message);
 
     SessionService session_{};
@@ -52,9 +67,25 @@ private:
     QPushButton *readHoldingButton_{nullptr};
     QPushButton *writeSingleButton_{nullptr};
     QPushButton *writeMultipleButton_{nullptr};
-    QPushButton *monitorButton_{nullptr};
+    QPushButton *rs485MonitorButton_{nullptr};
+
+    QSpinBox *canIndexSpin_{nullptr};
+    QSpinBox *canSubIndexSpin_{nullptr};
+    QSpinBox *canValueSpin_{nullptr};
+    QSpinBox *canEmcySpin_{nullptr};
+    QPushButton *canNmtButton_{nullptr};
+    QPushButton *canReadSdoButton_{nullptr};
+    QPushButton *canWriteSdoButton_{nullptr};
+    QPushButton *canRpdoButton_{nullptr};
+    QPushButton *canTpdoButton_{nullptr};
+    QPushButton *canHeartbeatButton_{nullptr};
+    QPushButton *canInjectEmcyButton_{nullptr};
+    QPushButton *canReadEmcyButton_{nullptr};
+    QPushButton *canMonitorButton_{nullptr};
 
     QTimer telemetryTimer_{};
-    QTimer monitorTimer_{};
-    bool monitorRunning_{false};
+    QTimer rs485MonitorTimer_{};
+    QTimer canMonitorTimer_{};
+    bool rs485MonitorRunning_{false};
+    bool canMonitorRunning_{false};
 };

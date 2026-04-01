@@ -1,6 +1,7 @@
 build/
 build_phasea/
 build_phaseb/
+build_phasec/
 cmake-build-*/
 .idea/
 

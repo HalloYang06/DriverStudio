@@ -1,22 +1,21 @@
 ﻿#include "ui/main_window.h"
 
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QGridLayout>
-#include <QHBoxLayout>
+#include <QGroupBox>
 #include <QStringList>
 #include <QVBoxLayout>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
-    setWindowTitle("Driver Studio v1.1 - Phase B");
-    resize(980, 620);
+    setWindowTitle("Driver Studio v1.1 - Phase C");
+    resize(1060, 720);
 
     auto *central = new QWidget(this);
     auto *layout = new QVBoxLayout(central);
 
-    phaseLabel_ = new QLabel("当前阶段: Phase B RS485 Modbus RTU 闭环", this);
+    phaseLabel_ = new QLabel("当前阶段: Phase C CAN/CANopen 闭环", this);
     statusLabel_ = new QLabel("状态: 未连接", this);
     telemetryLabel_ = new QLabel("Telemetry: speed=0 rpm, position=0 deg, current=0 A", this);
     responseLabel_ = new QLabel("最近响应: 无", this);
@@ -64,7 +63,7 @@ MainWindow::MainWindow(QWidget *parent)
     readHoldingButton_ = new QPushButton("读保持寄存器(0x03)", this);
     writeSingleButton_ = new QPushButton("写单寄存器(0x06)", this);
     writeMultipleButton_ = new QPushButton("写多寄存器(0x10)", this);
-    monitorButton_ = new QPushButton("启动监控", this);
+    rs485MonitorButton_ = new QPushButton("启动RS485监控", this);
 
     modbusLayout->addWidget(new QLabel("地址", this), 0, 0);
     modbusLayout->addWidget(addressSpin_, 0, 1);
@@ -75,11 +74,66 @@ MainWindow::MainWindow(QWidget *parent)
     modbusLayout->addWidget(readHoldingButton_, 1, 0, 1, 2);
     modbusLayout->addWidget(writeSingleButton_, 1, 2, 1, 2);
     modbusLayout->addWidget(writeMultipleButton_, 1, 4, 1, 2);
-    modbusLayout->addWidget(monitorButton_, 2, 0, 1, 2);
+    modbusLayout->addWidget(rs485MonitorButton_, 2, 0, 1, 2);
+
+    auto *canGroup = new QGroupBox("CANopen 调试", this);
+    auto *canLayout = new QGridLayout(canGroup);
+
+    canIndexSpin_ = new QSpinBox(this);
+    canIndexSpin_->setRange(0, 65535);
+    canIndexSpin_->setDisplayIntegerBase(16);
+    canIndexSpin_->setPrefix("0x");
+    canIndexSpin_->setValue(0x2000);
+
+    canSubIndexSpin_ = new QSpinBox(this);
+    canSubIndexSpin_->setRange(0, 255);
+    canSubIndexSpin_->setDisplayIntegerBase(16);
+    canSubIndexSpin_->setPrefix("0x");
+    canSubIndexSpin_->setValue(0x00);
+
+    canValueSpin_ = new QSpinBox(this);
+    canValueSpin_->setRange(0, 65535);
+    canValueSpin_->setValue(1200);
+
+    canEmcySpin_ = new QSpinBox(this);
+    canEmcySpin_->setRange(0, 65535);
+    canEmcySpin_->setDisplayIntegerBase(16);
+    canEmcySpin_->setPrefix("0x");
+    canEmcySpin_->setValue(0x2310);
+
+    canNmtButton_ = new QPushButton("NMT启动(0x01)", this);
+    canReadSdoButton_ = new QPushButton("SDO读(0x40)", this);
+    canWriteSdoButton_ = new QPushButton("SDO写(0x23)", this);
+    canRpdoButton_ = new QPushButton("RPDO写(0x20)", this);
+    canTpdoButton_ = new QPushButton("TPDO读(0x1A)", this);
+    canHeartbeatButton_ = new QPushButton("Heartbeat(0x70)", this);
+    canInjectEmcyButton_ = new QPushButton("注入EMCY(0x81)", this);
+    canReadEmcyButton_ = new QPushButton("读取EMCY(0x80)", this);
+    canMonitorButton_ = new QPushButton("启动CAN监控", this);
+
+    canLayout->addWidget(new QLabel("对象索引", this), 0, 0);
+    canLayout->addWidget(canIndexSpin_, 0, 1);
+    canLayout->addWidget(new QLabel("子索引", this), 0, 2);
+    canLayout->addWidget(canSubIndexSpin_, 0, 3);
+    canLayout->addWidget(new QLabel("数值", this), 0, 4);
+    canLayout->addWidget(canValueSpin_, 0, 5);
+    canLayout->addWidget(new QLabel("EMCY", this), 0, 6);
+    canLayout->addWidget(canEmcySpin_, 0, 7);
+
+    canLayout->addWidget(canNmtButton_, 1, 0, 1, 2);
+    canLayout->addWidget(canReadSdoButton_, 1, 2, 1, 2);
+    canLayout->addWidget(canWriteSdoButton_, 1, 4, 1, 2);
+    canLayout->addWidget(canRpdoButton_, 1, 6, 1, 2);
+    canLayout->addWidget(canTpdoButton_, 2, 0, 1, 2);
+    canLayout->addWidget(canHeartbeatButton_, 2, 2, 1, 2);
+    canLayout->addWidget(canInjectEmcyButton_, 2, 4, 1, 2);
+    canLayout->addWidget(canReadEmcyButton_, 2, 6, 1, 2);
+    canLayout->addWidget(canMonitorButton_, 3, 0, 1, 2);
 
     layout->addWidget(phaseLabel_);
     layout->addWidget(connectGroup);
     layout->addWidget(modbusGroup);
+    layout->addWidget(canGroup);
     layout->addWidget(statusLabel_);
     layout->addWidget(telemetryLabel_);
     layout->addWidget(responseLabel_);
@@ -88,17 +142,32 @@ MainWindow::MainWindow(QWidget *parent)
     setCentralWidget(central);
 
     setModbusControlsEnabled(false);
+    setCanControlsEnabled(false);
 
     telemetryTimer_.setInterval(50);
-    monitorTimer_.setInterval(200);
+    rs485MonitorTimer_.setInterval(200);
+    canMonitorTimer_.setInterval(200);
 
     connect(&telemetryTimer_, &QTimer::timeout, this, &MainWindow::onTelemetryTick);
-    connect(&monitorTimer_, &QTimer::timeout, this, &MainWindow::onMonitorTick);
+    connect(&rs485MonitorTimer_, &QTimer::timeout, this, &MainWindow::onRs485MonitorTick);
+    connect(&canMonitorTimer_, &QTimer::timeout, this, &MainWindow::onCanMonitorTick);
+
     connect(connectButton_, &QPushButton::clicked, this, &MainWindow::onConnectClicked);
+
     connect(readHoldingButton_, &QPushButton::clicked, this, &MainWindow::onReadHoldingClicked);
     connect(writeSingleButton_, &QPushButton::clicked, this, &MainWindow::onWriteSingleClicked);
     connect(writeMultipleButton_, &QPushButton::clicked, this, &MainWindow::onWriteMultipleClicked);
-    connect(monitorButton_, &QPushButton::clicked, this, &MainWindow::onMonitorClicked);
+    connect(rs485MonitorButton_, &QPushButton::clicked, this, &MainWindow::onRs485MonitorClicked);
+
+    connect(canNmtButton_, &QPushButton::clicked, this, &MainWindow::onCanNmtClicked);
+    connect(canReadSdoButton_, &QPushButton::clicked, this, &MainWindow::onCanReadSdoClicked);
+    connect(canWriteSdoButton_, &QPushButton::clicked, this, &MainWindow::onCanWriteSdoClicked);
+    connect(canRpdoButton_, &QPushButton::clicked, this, &MainWindow::onCanRpdoWriteClicked);
+    connect(canTpdoButton_, &QPushButton::clicked, this, &MainWindow::onCanTpdoReadClicked);
+    connect(canHeartbeatButton_, &QPushButton::clicked, this, &MainWindow::onCanHeartbeatClicked);
+    connect(canInjectEmcyButton_, &QPushButton::clicked, this, &MainWindow::onCanInjectEmcyClicked);
+    connect(canReadEmcyButton_, &QPushButton::clicked, this, &MainWindow::onCanReadEmcyClicked);
+    connect(canMonitorButton_, &QPushButton::clicked, this, &MainWindow::onCanMonitorClicked);
 }
 
 void MainWindow::onConnectClicked()
@@ -106,11 +175,15 @@ void MainWindow::onConnectClicked()
     if (session_.isRunning()) {
         session_.stop();
         telemetryTimer_.stop();
-        monitorTimer_.stop();
-        monitorRunning_ = false;
-        monitorButton_->setText("启动监控");
+        rs485MonitorTimer_.stop();
+        canMonitorTimer_.stop();
+        rs485MonitorRunning_ = false;
+        canMonitorRunning_ = false;
+        rs485MonitorButton_->setText("启动RS485监控");
+        canMonitorButton_->setText("启动CAN监控");
         connectButton_->setText("连接会话");
         setModbusControlsEnabled(false);
+        setCanControlsEnabled(false);
         refreshStatus("状态: 已断开");
         return;
     }
@@ -125,11 +198,8 @@ void MainWindow::onConnectClicked()
     connectButton_->setText("断开会话");
     telemetryTimer_.start();
 
-    const bool rs485 = (config.busType == BusType::Rs485);
-    setModbusControlsEnabled(rs485);
-    if (!rs485) {
-        responseLabel_->setText("最近响应: 当前阶段仅完成 RS485 Modbus 闭环，CAN 将在下一阶段完善");
-    }
+    setModbusControlsEnabled(config.busType == BusType::Rs485);
+    setCanControlsEnabled(config.busType == BusType::Can);
 
     const QString modeText = simulationModeCheck_->isChecked() ? "仿真模式" : "实链路模式";
     refreshStatus(QString("状态: 已连接 (%1, node=%2, %3)")
@@ -148,7 +218,6 @@ void MainWindow::onReadHoldingClicked()
     command.commandCode = 0x03;
     command.index = static_cast<quint16>(addressSpin_->value());
     command.words = {static_cast<quint16>(quantitySpin_->value())};
-
     executeCommand(command, "读保持寄存器");
 }
 
@@ -162,7 +231,6 @@ void MainWindow::onWriteSingleClicked()
     command.commandCode = 0x06;
     command.index = static_cast<quint16>(addressSpin_->value());
     command.words = {static_cast<quint16>(valueSpin_->value())};
-
     executeCommand(command, "写单寄存器");
 }
 
@@ -184,36 +252,161 @@ void MainWindow::onWriteMultipleClicked()
     command.commandCode = 0x10;
     command.index = static_cast<quint16>(addressSpin_->value());
     command.words = values;
-
     executeCommand(command, "写多寄存器");
 }
 
-void MainWindow::onMonitorClicked()
+void MainWindow::onRs485MonitorClicked()
 {
     if (!ensureRs485Connected()) {
         return;
     }
 
-    monitorRunning_ = !monitorRunning_;
-    if (monitorRunning_) {
-        monitorTimer_.start();
-        monitorButton_->setText("停止监控");
+    rs485MonitorRunning_ = !rs485MonitorRunning_;
+    if (rs485MonitorRunning_) {
+        rs485MonitorTimer_.start();
+        rs485MonitorButton_->setText("停止RS485监控");
         refreshStatus("状态: RS485 监控中 (200ms 周期)");
     } else {
-        monitorTimer_.stop();
-        monitorButton_->setText("启动监控");
-        refreshStatus("状态: 已停止监控");
+        rs485MonitorTimer_.stop();
+        rs485MonitorButton_->setText("启动RS485监控");
+        refreshStatus("状态: 已停止RS485监控");
     }
 }
 
-void MainWindow::onMonitorTick()
+void MainWindow::onRs485MonitorTick()
 {
     Command command;
     command.commandCode = 0x03;
     command.index = static_cast<quint16>(addressSpin_->value());
     command.words = {static_cast<quint16>(quantitySpin_->value())};
+    executeCommand(command, "RS485监控读取");
+}
 
-    executeCommand(command, "监控读取");
+void MainWindow::onCanNmtClicked()
+{
+    if (!ensureCanConnected()) {
+        return;
+    }
+
+    Command command;
+    command.commandCode = 0x01;
+    command.index = 0x0000;
+    command.words = {static_cast<quint16>(1)};
+    executeCommand(command, "NMT启动");
+}
+
+void MainWindow::onCanReadSdoClicked()
+{
+    if (!ensureCanConnected()) {
+        return;
+    }
+
+    Command command;
+    command.commandCode = 0x40;
+    command.index = static_cast<quint16>(canIndexSpin_->value());
+    command.words = {static_cast<quint16>(canSubIndexSpin_->value())};
+    executeCommand(command, "CAN SDO读取");
+}
+
+void MainWindow::onCanWriteSdoClicked()
+{
+    if (!ensureCanConnected()) {
+        return;
+    }
+
+    Command command;
+    command.commandCode = 0x23;
+    command.index = static_cast<quint16>(canIndexSpin_->value());
+    command.words = {static_cast<quint16>(canSubIndexSpin_->value()), static_cast<quint16>(canValueSpin_->value())};
+    executeCommand(command, "CAN SDO写入");
+}
+
+void MainWindow::onCanRpdoWriteClicked()
+{
+    if (!ensureCanConnected()) {
+        return;
+    }
+
+    Command command;
+    command.commandCode = 0x20;
+    command.index = 0x1600;
+    command.words = {static_cast<quint16>(canValueSpin_->value())};
+    executeCommand(command, "CAN RPDO写入");
+}
+
+void MainWindow::onCanTpdoReadClicked()
+{
+    if (!ensureCanConnected()) {
+        return;
+    }
+
+    Command command;
+    command.commandCode = 0x1A;
+    command.index = 0x1A00;
+    executeCommand(command, "CAN TPDO读取");
+}
+
+void MainWindow::onCanHeartbeatClicked()
+{
+    if (!ensureCanConnected()) {
+        return;
+    }
+
+    Command command;
+    command.commandCode = 0x70;
+    command.index = 0x1017;
+    executeCommand(command, "CAN Heartbeat");
+}
+
+void MainWindow::onCanInjectEmcyClicked()
+{
+    if (!ensureCanConnected()) {
+        return;
+    }
+
+    Command command;
+    command.commandCode = 0x81;
+    command.index = 0x1001;
+    command.words = {static_cast<quint16>(canEmcySpin_->value())};
+    executeCommand(command, "CAN 注入EMCY");
+}
+
+void MainWindow::onCanReadEmcyClicked()
+{
+    if (!ensureCanConnected()) {
+        return;
+    }
+
+    Command command;
+    command.commandCode = 0x80;
+    command.index = 0x1003;
+    executeCommand(command, "CAN 读取EMCY");
+}
+
+void MainWindow::onCanMonitorClicked()
+{
+    if (!ensureCanConnected()) {
+        return;
+    }
+
+    canMonitorRunning_ = !canMonitorRunning_;
+    if (canMonitorRunning_) {
+        canMonitorTimer_.start();
+        canMonitorButton_->setText("停止CAN监控");
+        refreshStatus("状态: CAN TPDO 监控中 (200ms 周期)");
+    } else {
+        canMonitorTimer_.stop();
+        canMonitorButton_->setText("启动CAN监控");
+        refreshStatus("状态: 已停止CAN监控");
+    }
+}
+
+void MainWindow::onCanMonitorTick()
+{
+    Command command;
+    command.commandCode = 0x1A;
+    command.index = 0x1A00;
+    executeCommand(command, "CAN监控TPDO");
 }
 
 void MainWindow::onTelemetryTick()
@@ -236,6 +429,8 @@ BusSessionConfig MainWindow::buildConfig() const
     config.autoReconnect = true;
     config.rs485.portName = "SIM";
     config.rs485.baudRate = 115200;
+    config.can.channel = "can-sim";
+    config.can.bitrate = 500000;
     return config;
 }
 
@@ -248,6 +443,21 @@ bool MainWindow::ensureRs485Connected() const
 
     if (static_cast<BusType>(busCombo_->currentData().toInt()) != BusType::Rs485) {
         statusLabel_->setText("状态: 当前操作仅支持 RS485");
+        return false;
+    }
+
+    return true;
+}
+
+bool MainWindow::ensureCanConnected() const
+{
+    if (!session_.isRunning()) {
+        statusLabel_->setText("状态: 会话未连接");
+        return false;
+    }
+
+    if (static_cast<BusType>(busCombo_->currentData().toInt()) != BusType::Can) {
+        statusLabel_->setText("状态: 当前操作仅支持 CAN");
         return false;
     }
 
@@ -274,7 +484,7 @@ bool MainWindow::executeCommand(const Command &command, const QString &operation
         wordsText = "无数据";
     }
 
-    responseLabel_->setText(QString("最近响应: %1成功, FC=0x%2, words=[%3], raw=%4")
+    responseLabel_->setText(QString("最近响应: %1成功, code=0x%2, words=[%3], raw=%4")
                                 .arg(operationName)
                                 .arg(response.functionCode, 2, 16, QLatin1Char('0'))
                                 .arg(wordsText)
@@ -287,10 +497,27 @@ void MainWindow::setModbusControlsEnabled(bool enabled)
     readHoldingButton_->setEnabled(enabled);
     writeSingleButton_->setEnabled(enabled);
     writeMultipleButton_->setEnabled(enabled);
-    monitorButton_->setEnabled(enabled);
+    rs485MonitorButton_->setEnabled(enabled);
     addressSpin_->setEnabled(enabled);
     quantitySpin_->setEnabled(enabled);
     valueSpin_->setEnabled(enabled);
+}
+
+void MainWindow::setCanControlsEnabled(bool enabled)
+{
+    canNmtButton_->setEnabled(enabled);
+    canReadSdoButton_->setEnabled(enabled);
+    canWriteSdoButton_->setEnabled(enabled);
+    canRpdoButton_->setEnabled(enabled);
+    canTpdoButton_->setEnabled(enabled);
+    canHeartbeatButton_->setEnabled(enabled);
+    canInjectEmcyButton_->setEnabled(enabled);
+    canReadEmcyButton_->setEnabled(enabled);
+    canMonitorButton_->setEnabled(enabled);
+    canIndexSpin_->setEnabled(enabled);
+    canSubIndexSpin_->setEnabled(enabled);
+    canValueSpin_->setEnabled(enabled);
+    canEmcySpin_->setEnabled(enabled);
 }
 
 void MainWindow::refreshStatus(const QString &message)

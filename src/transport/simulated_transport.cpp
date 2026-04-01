@@ -2,9 +2,13 @@
 
 #include <QThread>
 
+#include "core/canopen_codec.h"
 #include "core/modbus_rtu_codec.h"
 
 namespace {
+
+constexpr quint8 kCanopenReqMagic = 0xCA;
+constexpr quint8 kCanopenRspMagic = 0xCB;
 
 quint16 toWord(const ByteBuffer &buffer, int offset)
 {
@@ -19,6 +23,7 @@ bool SimulatedTransport::open(const BusSessionConfig &config, QString *)
     config_ = config;
     opened_ = true;
     initRegisters();
+    initCanObjects();
     return true;
 }
 
@@ -41,6 +46,15 @@ bool SimulatedTransport::send(const ByteBuffer &data, QString *error)
 
     if (config_.busType == BusType::Rs485) {
         const ByteBuffer response = handleRs485Request(data, error);
+        if (response.isEmpty()) {
+            return false;
+        }
+        rxQueue_.push(response);
+        return true;
+    }
+
+    if (config_.busType == BusType::Can) {
+        const ByteBuffer response = handleCanRequest(data, error);
         if (response.isEmpty()) {
             return false;
         }
@@ -163,6 +177,104 @@ ByteBuffer SimulatedTransport::handleRs485Request(const ByteBuffer &request, QSt
     return buildExceptionFrame(nodeId, functionCode, 0x01);
 }
 
+ByteBuffer SimulatedTransport::handleCanRequest(const ByteBuffer &request, QString *error)
+{
+    CanopenWireFrame req;
+    QString parseError;
+    if (!parseCanopenFrame(request, kCanopenReqMagic, &req, &parseError)) {
+        if (error != nullptr) {
+            *error = parseError;
+        }
+        return {};
+    }
+
+    CanopenWireFrame rsp;
+    rsp.nodeId = req.nodeId;
+    rsp.commandCode = req.commandCode;
+    rsp.index = req.index;
+
+    switch (req.commandCode) {
+    case 0x01: {
+        if (req.words.isEmpty()) {
+            rsp.status = 0x14;
+            break;
+        }
+        canNodeState_ = static_cast<quint8>(req.words.first() & 0xFF);
+        rsp.words = {canNodeState_};
+        break;
+    }
+    case 0x40: {
+        const quint8 sub = req.words.isEmpty() ? 0 : static_cast<quint8>(req.words.first() & 0xFF);
+        const quint32 key = canObjectKey(req.index, sub);
+        if (!canObjectDictionary_.contains(key)) {
+            rsp.status = 0x10;
+            break;
+        }
+        rsp.words = {sub, canObjectDictionary_.value(key)};
+        break;
+    }
+    case 0x23: {
+        if (req.words.size() < 2) {
+            rsp.status = 0x14;
+            break;
+        }
+        const quint8 sub = static_cast<quint8>(req.words.at(0) & 0xFF);
+        const quint16 value = req.words.at(1);
+        canObjectDictionary_.insert(canObjectKey(req.index, sub), value);
+        rsp.words = {sub, value};
+        break;
+    }
+    case 0x20: {
+        if (req.words.isEmpty()) {
+            rsp.status = 0x14;
+            break;
+        }
+        const quint16 target = req.words.first();
+        canObjectDictionary_.insert(canObjectKey(0x2000, 0), target);
+        canObjectDictionary_.insert(canObjectKey(0x60FF, 0), target);
+        rsp.words = {target};
+        break;
+    }
+    case 0x1A: {
+        ++canPdoTick_;
+        const quint16 baseSpeed = canObjectDictionary_.value(canObjectKey(0x2000, 0), 1200);
+        const quint16 speed = static_cast<quint16>(baseSpeed + (canPdoTick_ % 40));
+        const quint16 position = static_cast<quint16>((canPdoTick_ * 5) % 360);
+        const quint16 currentX10 = static_cast<quint16>(48 + (canPdoTick_ % 6));
+        const quint16 fault = lastEmcyCode_ == 0 ? 0 : 1;
+        rsp.words = {speed, position, currentX10, fault};
+        break;
+    }
+    case 0x70: {
+        rsp.words = {canNodeState_, 1};
+        break;
+    }
+    case 0x81: {
+        if (req.words.isEmpty()) {
+            rsp.status = 0x14;
+            break;
+        }
+        lastEmcyCode_ = req.words.first();
+        rsp.words = {lastEmcyCode_};
+        break;
+    }
+    case 0x80: {
+        if (lastEmcyCode_ == 0) {
+            rsp.status = 0x12;
+            break;
+        }
+        rsp.words = {lastEmcyCode_};
+        lastEmcyCode_ = 0;
+        break;
+    }
+    default:
+        rsp.status = 0x13;
+        break;
+    }
+
+    return buildCanopenFrame(kCanopenRspMagic, rsp);
+}
+
 ByteBuffer SimulatedTransport::buildExceptionFrame(quint8 nodeId, quint8 functionCode, quint8 exceptionCode) const
 {
     ByteBuffer response;
@@ -180,4 +292,21 @@ void SimulatedTransport::initRegisters()
     holdingRegisters_.insert(0x2001, 45);
     holdingRegisters_.insert(0x2002, 16);
     holdingRegisters_.insert(0x2003, 0);
+}
+
+void SimulatedTransport::initCanObjects()
+{
+    canObjectDictionary_.clear();
+    canObjectDictionary_.insert(canObjectKey(0x2000, 0), 1200);
+    canObjectDictionary_.insert(canObjectKey(0x2001, 0), 45);
+    canObjectDictionary_.insert(canObjectKey(0x2002, 0), 50);
+    canObjectDictionary_.insert(canObjectKey(0x60FF, 0), 1200);
+    canNodeState_ = 0x7F;
+    lastEmcyCode_ = 0;
+    canPdoTick_ = 0;
+}
+
+quint32 SimulatedTransport::canObjectKey(quint16 index, quint8 subIndex)
+{
+    return (static_cast<quint32>(index) << 8) | subIndex;
 }

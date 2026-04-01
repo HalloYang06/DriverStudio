@@ -66,6 +66,9 @@ bool SessionService::sendCommand(const Command &command, ProtocolResponse *respo
     if (response != nullptr) {
         *response = parsed;
     }
+    if (!parsed.success && error != nullptr && error->isEmpty()) {
+        *error = parsed.errorMessage.isEmpty() ? "协议响应失败" : parsed.errorMessage;
+    }
     return parsed.success;
 }
 
