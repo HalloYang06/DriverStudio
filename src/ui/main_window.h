@@ -4,12 +4,18 @@
 #include <QComboBox>
 #include <QLabel>
 #include <QMainWindow>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTimer>
 
 #include "service/session_service.h"
 #include "service/simulation_data_source.h"
+
+class DashboardCanvas;
+class GaugeWidget;
+class StateLampWidget;
+class TrendWidget;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -37,6 +43,11 @@ private slots:
     void onCanMonitorClicked();
     void onCanMonitorTick();
 
+    void onThemeChanged(int index);
+    void onSaveWorkspaceClicked();
+    void onLoadWorkspaceClicked();
+    void onResetWorkspaceClicked();
+
     void onTelemetryTick();
 
 private:
@@ -46,6 +57,7 @@ private:
     bool executeCommand(const Command &command, const QString &operationName);
     void setModbusControlsEnabled(bool enabled);
     void setCanControlsEnabled(bool enabled);
+    void applyTheme(const QString &themeId);
     void refreshStatus(const QString &message);
 
     SessionService session_{};
@@ -82,6 +94,22 @@ private:
     QPushButton *canInjectEmcyButton_{nullptr};
     QPushButton *canReadEmcyButton_{nullptr};
     QPushButton *canMonitorButton_{nullptr};
+
+    QComboBox *themeCombo_{nullptr};
+    QPushButton *saveWorkspaceButton_{nullptr};
+    QPushButton *loadWorkspaceButton_{nullptr};
+    QPushButton *resetWorkspaceButton_{nullptr};
+    QLabel *workspacePathLabel_{nullptr};
+    DashboardCanvas *dashboardCanvas_{nullptr};
+
+    GaugeWidget *speedGauge_{nullptr};
+    GaugeWidget *positionGauge_{nullptr};
+    TrendWidget *speedTrend_{nullptr};
+    StateLampWidget *stateLamp_{nullptr};
+    QProgressBar *faultBar_{nullptr};
+
+    QString currentThemeId_{"engineering"};
+    QString workspacePath_;
 
     QTimer telemetryTimer_{};
     QTimer rs485MonitorTimer_{};

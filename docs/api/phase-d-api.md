@@ -1,0 +1,92 @@
+﻿# Driver Studio v1.1 Phase D API 说明
+
+## 1. Dashboard 组件容器
+
+### `DashboardCanvas`
+
+- `DashboardPanel* addPanel(const QString& panelId, const QString& title, QWidget* content, const QRect& initialGeometry)`
+- `QVector<PanelState> panelStates() const`
+- `void applyPanelStates(const QVector<PanelState>& states)`
+- `void resetToDefaultLayout()`
+
+能力：
+
+- 面板拖拽布局
+- 网格背景与网格吸附
+- 面板状态导出/回填
+
+### `DashboardPanel`
+
+- 支持标题区拖拽
+- 支持 `QSizeGrip` 缩放
+- 拖拽释放后按网格对齐
+
+## 2. Workspace 存储
+
+### `workspace_state`
+
+核心模型：
+
+- `PanelState { id, geometry, visible }`
+- `WorkspaceSnapshot { themeId, panels }`
+
+接口：
+
+- `QJsonObject workspaceToJson(const WorkspaceSnapshot&)`
+- `std::optional<WorkspaceSnapshot> workspaceFromJson(const QJsonObject&, QString* error = nullptr)`
+- `bool saveWorkspaceToFile(const QString& path, const WorkspaceSnapshot&, QString* error = nullptr)`
+- `std::optional<WorkspaceSnapshot> loadWorkspaceFromFile(const QString& path, QString* error = nullptr)`
+
+## 3. 主题系统
+
+### `theme_manager`
+
+核心接口：
+
+- `QStringList availableThemeIds()`
+- `ThemeTokens themeTokens(const QString& themeId)`
+- `bool isThemeSupported(const QString& themeId)`
+- `QString buildAppStyleSheet(const ThemeTokens& tokens)`
+
+内置主题：
+
+- `light`
+- `dark`
+- `engineering`
+
+Token 覆盖：
+
+- `colorPrimary`
+- `colorWarn`
+- `colorError`
+- `bgSurface`
+- `bgCanvas`
+- `textPrimary`
+- `fontFamily`
+- `radiusMd`
+- `spacingBase`
+
+## 4. Dashboard 组件
+
+### `GaugeWidget`
+
+- 半环形仪表
+- `setValue(double)` 更新指针和值
+
+### `TrendWidget`
+
+- 折线趋势组件
+- `appendValue(double)` 追加样本并自动裁剪窗口
+
+### `StateLampWidget`
+
+- 状态灯组件
+- `setActive(bool)` 切换在线/故障状态显示
+
+## 5. MainWindow（Phase D）
+
+新增能力：
+
+- 主题切换
+- 工作区保存/加载/重置
+- 仪表盘组件实时绑定（速度、位置、趋势、状态灯、故障条）

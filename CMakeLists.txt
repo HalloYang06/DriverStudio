@@ -26,6 +26,13 @@ set(DRIVER_STUDIO_SOURCES
     src/factory/protocol_adapter_factory.cpp
     src/service/session_service.cpp
     src/service/simulation_data_source.cpp
+    src/ui/workspace_state.cpp
+    src/ui/theme_manager.cpp
+    src/ui/dashboard_panel.cpp
+    src/ui/dashboard_canvas.cpp
+    src/ui/widgets/gauge_widget.cpp
+    src/ui/widgets/trend_widget.cpp
+    src/ui/widgets/state_lamp_widget.cpp
     src/ui/main_window.cpp
 )
 
@@ -53,18 +60,20 @@ set(TEST_SOURCES
     src/factory/protocol_adapter_factory.cpp
     src/service/session_service.cpp
     src/service/simulation_data_source.cpp
+    src/ui/workspace_state.cpp
+    src/ui/theme_manager.cpp
 )
 
 add_executable(DriverStudioTests ${TEST_SOURCES})
 target_include_directories(DriverStudioTests PRIVATE src tests)
 target_link_libraries(DriverStudioTests PRIVATE Qt6::Core Qt6::Test)
 
-add_test(NAME phase_c_unit_tests COMMAND DriverStudioTests)
+add_test(NAME phase_d_unit_tests COMMAND DriverStudioTests)
 
 if (WIN32)
     set(TEST_RUNTIME_PATH
         "C:/Qt/6.11.0/mingw_64/bin;C:/Qt/Tools/mingw1310_64/bin;$ENV{PATH}")
-    set_tests_properties(phase_c_unit_tests PROPERTIES
+    set_tests_properties(phase_d_unit_tests PROPERTIES
         ENVIRONMENT "PATH=${TEST_RUNTIME_PATH}")
 endif ()
 

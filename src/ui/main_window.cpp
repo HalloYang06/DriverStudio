@@ -1,21 +1,36 @@
 ﻿#include "ui/main_window.h"
 
+#include <QApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QStringList>
 #include <QVBoxLayout>
+
+#include "ui/dashboard_canvas.h"
+#include "ui/theme_manager.h"
+#include "ui/widgets/gauge_widget.h"
+#include "ui/widgets/state_lamp_widget.h"
+#include "ui/widgets/trend_widget.h"
+#include "ui/workspace_state.h"
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
-    setWindowTitle("Driver Studio v1.1 - Phase C");
-    resize(1060, 720);
+    setWindowTitle("Driver Studio v1.1 - Phase D");
+    resize(1220, 860);
+
+    const QDir cwd(QDir::currentPath());
+    cwd.mkpath("workspace");
+    workspacePath_ = cwd.filePath("workspace/default_workspace.json");
 
     auto *central = new QWidget(this);
     auto *layout = new QVBoxLayout(central);
 
-    phaseLabel_ = new QLabel("当前阶段: Phase C CAN/CANopen 闭环", this);
+    phaseLabel_ = new QLabel("当前阶段: Phase D 仪表盘组件化 + Workspace + 主题", this);
     statusLabel_ = new QLabel("状态: 未连接", this);
     telemetryLabel_ = new QLabel("Telemetry: speed=0 rpm, position=0 deg, current=0 A", this);
     responseLabel_ = new QLabel("最近响应: 无", this);
@@ -130,14 +145,68 @@ MainWindow::MainWindow(QWidget *parent)
     canLayout->addWidget(canReadEmcyButton_, 2, 6, 1, 2);
     canLayout->addWidget(canMonitorButton_, 3, 0, 1, 2);
 
+    auto *dashboardGroup = new QGroupBox("Dashboard 工作区", this);
+    auto *dashboardLayout = new QVBoxLayout(dashboardGroup);
+    auto *toolbar = new QHBoxLayout();
+
+    themeCombo_ = new QComboBox(this);
+    for (const QString &id : availableThemeIds()) {
+        const ThemeTokens token = themeTokens(id);
+        themeCombo_->addItem(token.displayName, id);
+    }
+
+    saveWorkspaceButton_ = new QPushButton("保存工作区", this);
+    loadWorkspaceButton_ = new QPushButton("加载工作区", this);
+    resetWorkspaceButton_ = new QPushButton("重置布局", this);
+    workspacePathLabel_ = new QLabel(QString("文件: %1").arg(QFileInfo(workspacePath_).fileName()), this);
+
+    toolbar->addWidget(new QLabel("主题", this));
+    toolbar->addWidget(themeCombo_);
+    toolbar->addWidget(saveWorkspaceButton_);
+    toolbar->addWidget(loadWorkspaceButton_);
+    toolbar->addWidget(resetWorkspaceButton_);
+    toolbar->addStretch();
+    toolbar->addWidget(workspacePathLabel_);
+
+    dashboardCanvas_ = new DashboardCanvas(this);
+
+    speedGauge_ = new GaugeWidget("Speed RPM", 0, 4000, dashboardCanvas_);
+    positionGauge_ = new GaugeWidget("Position Deg", 0, 360, dashboardCanvas_);
+    speedTrend_ = new TrendWidget("Speed Trend", dashboardCanvas_);
+
+    auto *statusPane = new QWidget(dashboardCanvas_);
+    auto *statusPaneLayout = new QVBoxLayout(statusPane);
+    statusPaneLayout->setContentsMargins(4, 4, 4, 4);
+    statusPaneLayout->setSpacing(6);
+    statusPaneLayout->addWidget(new QLabel("State Lamp", statusPane));
+
+    stateLamp_ = new StateLampWidget(statusPane);
+    statusPaneLayout->addWidget(stateLamp_, 0, Qt::AlignCenter);
+
+    statusPaneLayout->addWidget(new QLabel("Fault Bar", statusPane));
+    faultBar_ = new QProgressBar(statusPane);
+    faultBar_->setRange(0, 100);
+    faultBar_->setValue(0);
+    faultBar_->setFormat("Normal");
+    statusPaneLayout->addWidget(faultBar_);
+    statusPaneLayout->addStretch();
+
+    dashboardCanvas_->addPanel("speed_gauge", "速度仪表", speedGauge_, QRect(18, 18, 280, 220));
+    dashboardCanvas_->addPanel("position_gauge", "位置仪表", positionGauge_, QRect(312, 18, 280, 220));
+    dashboardCanvas_->addPanel("speed_trend", "速度趋势", speedTrend_, QRect(18, 252, 574, 220));
+    dashboardCanvas_->addPanel("status_panel", "状态组件", statusPane, QRect(606, 18, 280, 220));
+
+    dashboardLayout->addLayout(toolbar);
+    dashboardLayout->addWidget(dashboardCanvas_);
+
     layout->addWidget(phaseLabel_);
     layout->addWidget(connectGroup);
     layout->addWidget(modbusGroup);
     layout->addWidget(canGroup);
+    layout->addWidget(dashboardGroup, 1);
     layout->addWidget(statusLabel_);
     layout->addWidget(telemetryLabel_);
     layout->addWidget(responseLabel_);
-    layout->addStretch();
 
     setCentralWidget(central);
 
@@ -168,6 +237,21 @@ MainWindow::MainWindow(QWidget *parent)
     connect(canInjectEmcyButton_, &QPushButton::clicked, this, &MainWindow::onCanInjectEmcyClicked);
     connect(canReadEmcyButton_, &QPushButton::clicked, this, &MainWindow::onCanReadEmcyClicked);
     connect(canMonitorButton_, &QPushButton::clicked, this, &MainWindow::onCanMonitorClicked);
+
+    connect(themeCombo_, &QComboBox::currentIndexChanged, this, &MainWindow::onThemeChanged);
+    connect(saveWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onSaveWorkspaceClicked);
+    connect(loadWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onLoadWorkspaceClicked);
+    connect(resetWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onResetWorkspaceClicked);
+
+    const int themeIndex = themeCombo_->findData(currentThemeId_);
+    if (themeIndex >= 0) {
+        themeCombo_->setCurrentIndex(themeIndex);
+    }
+    applyTheme(currentThemeId_);
+
+    if (QFileInfo::exists(workspacePath_)) {
+        onLoadWorkspaceClicked();
+    }
 }
 
 void MainWindow::onConnectClicked()
@@ -409,6 +493,61 @@ void MainWindow::onCanMonitorTick()
     executeCommand(command, "CAN监控TPDO");
 }
 
+void MainWindow::onThemeChanged(int index)
+{
+    const QString themeId = themeCombo_->itemData(index).toString();
+    if (!themeId.isEmpty()) {
+        applyTheme(themeId);
+    }
+}
+
+void MainWindow::onSaveWorkspaceClicked()
+{
+    WorkspaceSnapshot snapshot;
+    snapshot.themeId = currentThemeId_;
+    snapshot.panels = dashboardCanvas_->panelStates();
+
+    QString error;
+    if (!saveWorkspaceToFile(workspacePath_, snapshot, &error)) {
+        responseLabel_->setText(QString("最近响应: 保存工作区失败 (%1)").arg(error));
+        return;
+    }
+
+    responseLabel_->setText(QString("最近响应: 工作区已保存到 %1").arg(workspacePath_));
+}
+
+void MainWindow::onLoadWorkspaceClicked()
+{
+    QString error;
+    auto snapshot = loadWorkspaceFromFile(workspacePath_, &error);
+    if (!snapshot.has_value()) {
+        responseLabel_->setText(QString("最近响应: 加载工作区失败 (%1)").arg(error));
+        return;
+    }
+
+    if (isThemeSupported(snapshot->themeId)) {
+        const int idx = themeCombo_->findData(snapshot->themeId);
+        if (idx >= 0) {
+            themeCombo_->setCurrentIndex(idx);
+        }
+        applyTheme(snapshot->themeId);
+    }
+
+    dashboardCanvas_->applyPanelStates(snapshot->panels);
+    responseLabel_->setText(QString("最近响应: 工作区已加载 (%1)").arg(workspacePath_));
+}
+
+void MainWindow::onResetWorkspaceClicked()
+{
+    dashboardCanvas_->resetToDefaultLayout();
+    const int idx = themeCombo_->findData("engineering");
+    if (idx >= 0) {
+        themeCombo_->setCurrentIndex(idx);
+    }
+    applyTheme("engineering");
+    responseLabel_->setText("最近响应: 工作区布局已重置");
+}
+
 void MainWindow::onTelemetryTick()
 {
     const TelemetrySnapshot snapshot = dataSource_.next();
@@ -417,6 +556,21 @@ void MainWindow::onTelemetryTick()
                                  .arg(snapshot.positionDeg, 0, 'f', 1)
                                  .arg(snapshot.currentA, 0, 'f', 2)
                                  .arg(snapshot.faultActive ? "ON" : "OFF"));
+
+    speedGauge_->setValue(snapshot.speedRpm);
+    positionGauge_->setValue(snapshot.positionDeg);
+    speedTrend_->appendValue(snapshot.speedRpm);
+
+    const bool connected = session_.isRunning() && session_.health() != LinkHealth::Offline;
+    stateLamp_->setActive(connected);
+
+    if (snapshot.faultActive) {
+        faultBar_->setValue(100);
+        faultBar_->setFormat("FAULT");
+    } else {
+        faultBar_->setValue(15);
+        faultBar_->setFormat("Normal");
+    }
 }
 
 BusSessionConfig MainWindow::buildConfig() const
@@ -518,6 +672,13 @@ void MainWindow::setCanControlsEnabled(bool enabled)
     canSubIndexSpin_->setEnabled(enabled);
     canValueSpin_->setEnabled(enabled);
     canEmcySpin_->setEnabled(enabled);
+}
+
+void MainWindow::applyTheme(const QString &themeId)
+{
+    currentThemeId_ = themeId;
+    const ThemeTokens tokens = themeTokens(themeId);
+    qApp->setStyleSheet(buildAppStyleSheet(tokens));
 }
 
 void MainWindow::refreshStatus(const QString &message)

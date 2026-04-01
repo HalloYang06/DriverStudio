@@ -8,6 +8,11 @@
 #include "protocol/modbus_rtu_adapter.h"
 #include "service/session_service.h"
 #include "transport/simulated_transport.h"
+#include "ui/theme_manager.h"
+#include "ui/workspace_state.h"
+
+#include <QFile>
+#include <QTemporaryDir>
 
 class BusSessionConfigTest : public QObject {
     Q_OBJECT
@@ -395,6 +400,86 @@ void CanSessionLoopTest::missingObjectShouldReturnMappedError()
     QVERIFY(error.contains("对象不存在"));
 }
 
+class WorkspaceStateTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void saveAndLoadShouldRoundTrip();
+    void loadInvalidWorkspaceShouldFail();
+};
+
+void WorkspaceStateTest::saveAndLoadShouldRoundTrip()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    WorkspaceSnapshot snapshot;
+    snapshot.themeId = "engineering";
+    snapshot.panels = {
+        {"speed_gauge", QRect(10, 20, 200, 150), true},
+        {"trend", QRect(40, 60, 300, 180), false},
+    };
+
+    const QString path = tempDir.filePath("workspace.json");
+    QString error;
+    QVERIFY2(saveWorkspaceToFile(path, snapshot, &error), qPrintable(error));
+
+    const auto loaded = loadWorkspaceFromFile(path, &error);
+    QVERIFY2(loaded.has_value(), qPrintable(error));
+    QCOMPARE(loaded->themeId, QString("engineering"));
+    QCOMPARE(loaded->panels.size(), 2);
+    QCOMPARE(loaded->panels.at(0).id, QString("speed_gauge"));
+    QCOMPARE(loaded->panels.at(1).visible, false);
+}
+
+void WorkspaceStateTest::loadInvalidWorkspaceShouldFail()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString path = tempDir.filePath("broken.json");
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write("{\"themeId\":\"engineering\",\"panels\":[]}");
+    file.close();
+
+    QString error;
+    const auto loaded = loadWorkspaceFromFile(path, &error);
+    QVERIFY(!loaded.has_value());
+    QVERIFY(!error.isEmpty());
+}
+
+class ThemeManagerTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void themeTokensShouldContainRequiredFields();
+    void styleSheetShouldContainPrimaryColor();
+};
+
+void ThemeManagerTest::themeTokensShouldContainRequiredFields()
+{
+    const QStringList ids = availableThemeIds();
+    QVERIFY(ids.contains("light"));
+    QVERIFY(ids.contains("dark"));
+    QVERIFY(ids.contains("engineering"));
+
+    const ThemeTokens engineering = themeTokens("engineering");
+    QVERIFY(!engineering.colorPrimary.isEmpty());
+    QVERIFY(!engineering.colorWarn.isEmpty());
+    QVERIFY(!engineering.colorError.isEmpty());
+    QVERIFY(!engineering.bgSurface.isEmpty());
+    QVERIFY(!engineering.fontFamily.isEmpty());
+}
+
+void ThemeManagerTest::styleSheetShouldContainPrimaryColor()
+{
+    const ThemeTokens tokens = themeTokens("light");
+    const QString sheet = buildAppStyleSheet(tokens);
+    QVERIFY(sheet.contains(tokens.colorPrimary));
+    QVERIFY(sheet.contains(tokens.bgSurface));
+}
+
 int main(int argc, char **argv)
 {
     int status = 0;
@@ -425,6 +510,14 @@ int main(int argc, char **argv)
     }
     {
         CanSessionLoopTest tc;
+        status |= QTest::qExec(&tc, argc, argv);
+    }
+    {
+        WorkspaceStateTest tc;
+        status |= QTest::qExec(&tc, argc, argv);
+    }
+    {
+        ThemeManagerTest tc;
         status |= QTest::qExec(&tc, argc, argv);
     }
 
