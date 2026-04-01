@@ -43,7 +43,16 @@ bool SessionService::sendCommand(const Command &command, ProtocolResponse *respo
         return false;
     }
 
-    const ByteBuffer request = adapter_->buildRequest(command);
+    Command commandWithNode = command;
+    commandWithNode.nodeId = command.nodeId == 0 ? static_cast<quint8>(config_.nodeId) : command.nodeId;
+
+    const ByteBuffer request = adapter_->buildRequest(commandWithNode);
+    if (request.isEmpty()) {
+        if (error != nullptr) {
+            *error = "命令构建失败，请检查功能码和参数";
+        }
+        return false;
+    }
     if (!transport_->send(request, error)) {
         return false;
     }

@@ -1,9 +1,11 @@
 ﻿#pragma once
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
 #include <QMainWindow>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QTimer>
 
 #include "service/session_service.h"
@@ -17,11 +19,18 @@ public:
 
 private slots:
     void onConnectClicked();
-    void onReadFrameClicked();
+    void onReadHoldingClicked();
+    void onWriteSingleClicked();
+    void onWriteMultipleClicked();
+    void onMonitorClicked();
+    void onMonitorTick();
     void onTelemetryTick();
 
 private:
     BusSessionConfig buildConfig() const;
+    bool ensureRs485Connected() const;
+    bool executeCommand(const Command &command, const QString &operationName);
+    void setModbusControlsEnabled(bool enabled);
     void refreshStatus(const QString &message);
 
     SessionService session_{};
@@ -31,9 +40,21 @@ private:
     QLabel *statusLabel_{nullptr};
     QLabel *telemetryLabel_{nullptr};
     QLabel *responseLabel_{nullptr};
-    QComboBox *busCombo_{nullptr};
-    QPushButton *connectButton_{nullptr};
-    QPushButton *readButton_{nullptr};
-    QTimer telemetryTimer_{};
-};
 
+    QComboBox *busCombo_{nullptr};
+    QCheckBox *simulationModeCheck_{nullptr};
+    QSpinBox *nodeIdSpin_{nullptr};
+    QPushButton *connectButton_{nullptr};
+
+    QSpinBox *addressSpin_{nullptr};
+    QSpinBox *quantitySpin_{nullptr};
+    QSpinBox *valueSpin_{nullptr};
+    QPushButton *readHoldingButton_{nullptr};
+    QPushButton *writeSingleButton_{nullptr};
+    QPushButton *writeMultipleButton_{nullptr};
+    QPushButton *monitorButton_{nullptr};
+
+    QTimer telemetryTimer_{};
+    QTimer monitorTimer_{};
+    bool monitorRunning_{false};
+};

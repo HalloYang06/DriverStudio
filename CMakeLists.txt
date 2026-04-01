@@ -13,6 +13,7 @@ set(DRIVER_STUDIO_SOURCES
     src/main.cpp
     src/core/bus_session_config.cpp
     src/core/bus_types.cpp
+    src/core/modbus_rtu_codec.cpp
     src/transport/serial_rtu_transport.cpp
     src/transport/can_transport.cpp
     src/transport/ethercat_transport.cpp
@@ -38,6 +39,7 @@ set(TEST_SOURCES
     tests/test_main.cpp
     src/core/bus_session_config.cpp
     src/core/bus_types.cpp
+    src/core/modbus_rtu_codec.cpp
     src/transport/serial_rtu_transport.cpp
     src/transport/can_transport.cpp
     src/transport/ethercat_transport.cpp
@@ -55,12 +57,12 @@ add_executable(DriverStudioTests ${TEST_SOURCES})
 target_include_directories(DriverStudioTests PRIVATE src tests)
 target_link_libraries(DriverStudioTests PRIVATE Qt6::Core Qt6::Test)
 
-add_test(NAME phase_a_unit_tests COMMAND DriverStudioTests)
+add_test(NAME phase_b_unit_tests COMMAND DriverStudioTests)
 
 if (WIN32)
     set(TEST_RUNTIME_PATH
         "C:/Qt/6.11.0/mingw_64/bin;C:/Qt/Tools/mingw1310_64/bin;$ENV{PATH}")
-    set_tests_properties(phase_a_unit_tests PROPERTIES
+    set_tests_properties(phase_b_unit_tests PROPERTIES
         ENVIRONMENT "PATH=${TEST_RUNTIME_PATH}")
 endif ()
 
