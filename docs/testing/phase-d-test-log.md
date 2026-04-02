@@ -48,3 +48,25 @@
 ## 4. 结论
 
 Phase D 已完成仪表盘编排、主题与工作区能力，满足可视化体验增强阶段目标。
+
+## 5. 增量测试记录（2026-04-02）
+
+测试目标：
+
+1. 验证“弹窗 -> 卡片抽屉”重构后可正常编译、运行、响应图标操作。
+2. 验证原有回归测试集在新交互形态下持续通过。
+
+执行命令：
+
+- `C:/Qt/Tools/CMake_64/bin/cmake.exe --build build_phased`
+- `C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir build_phased --output-on-failure`
+
+执行结果：
+
+1. 构建成功（`main_window.cpp` 重构后链接通过）。
+2. `1/1 Test #1: phase_d_unit_tests ... Passed`
+3. `100% tests passed, 0 tests failed out of 1`
+
+结论：
+
+卡片抽屉式控制面板改造未引入自动化回归失败。

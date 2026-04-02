@@ -2,11 +2,11 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMainWindow>
 #include <QPlainTextEdit>
+#include <QPropertyAnimation>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSpinBox>
@@ -64,6 +64,7 @@ private slots:
     void onOpenWaveformClicked();
     void onSendCommandClicked();
     void onClearLogClicked();
+    void onControlCardAnimationFinished();
 
     void onTelemetryTick();
 
@@ -77,7 +78,8 @@ private:
     void applyTheme(const QString &themeId);
     void refreshStatus(const QString &message);
     void appendLog(const QString &message, const QString &level = "INFO");
-    void showPopupDialog(QDialog *dialog);
+    void showControlCard(int pageIndex, const QString &title = QString());
+    void hideControlCard();
     bool parseTokenU16(const QString &token, quint16 *value) const;
     void executeTextCommand(const QString &line);
 
@@ -131,9 +133,11 @@ private:
     QProgressBar *faultBar_{nullptr};
     WaveformWindow *waveformWindow_{nullptr};
 
-    QDialog *controlDialog_{nullptr};
-    QDialog *statusDialog_{nullptr};
-    QDialog *helpDialog_{nullptr};
+    QWidget *controlCard_{nullptr};
+    QLabel *controlCardTitle_{nullptr};
+    QPushButton *controlCardCloseButton_{nullptr};
+    QPropertyAnimation *controlCardAnim_{nullptr};
+    int controlCardExpandedWidth_{520};
     QLabel *statusConnectedValue_{nullptr};
     QLabel *statusBusValue_{nullptr};
     QLabel *statusHealthValue_{nullptr};

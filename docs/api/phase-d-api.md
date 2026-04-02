@@ -90,3 +90,39 @@ Token 覆盖：
 - 主题切换
 - 工作区保存/加载/重置
 - 仪表盘组件实时绑定（速度、位置、趋势、状态灯、故障条）
+
+## 6. MainWindow 卡片控制台 API（2026-04-02）
+
+### 6.1 交互入口
+
+左侧图标按钮事件：
+
+- `onPortClicked()`
+- `onConfigClicked()`
+- `onMonitorClicked()`
+- `onStatusClicked()`
+- `onHelpClicked()`
+
+上述入口统一驱动卡片面板切页，不再弹出独立窗口。
+
+### 6.2 卡片控制方法
+
+- `void showControlCard(int pageIndex, const QString& title = QString())`
+- `void hideControlCard()`
+- `void onControlCardAnimationFinished()`
+
+行为说明：
+
+1. `showControlCard`：切换 `QToolBox` 页签并执行展开动画。
+2. `hideControlCard`：执行收起动画，宽度回到 0。
+3. `onControlCardAnimationFinished`：动画收尾时处理可见性状态。
+
+### 6.3 页面结构
+
+控制卡片中的 `QToolBox` 页签：
+
+1. `RS485参数`
+2. `CANopen调试`
+3. `界面与波形`
+4. `运行状态`
+5. `帮助`

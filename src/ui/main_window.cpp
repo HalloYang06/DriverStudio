@@ -8,8 +8,7 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
-#include <QParallelAnimationGroup>
-#include <QPropertyAnimation>
+#include <QEasingCurve>
 #include <QRegularExpression>
 #include <QSplitter>
 #include <QStyle>
@@ -84,12 +83,29 @@ MainWindow::MainWindow(QWidget *parent)
     leftLayout->addWidget(helpButton_);
     leftLayout->addStretch();
 
-    controlDialog_ = new QDialog(this, Qt::Dialog | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
-    controlDialog_->setWindowTitle("调试控制台");
-    controlDialog_->setMinimumSize(480, 640);
-    auto *controlDialogLayout = new QVBoxLayout(controlDialog_);
+    controlCard_ = new QWidget(splitter);
+    controlCard_->setObjectName("controlCard");
+    controlCard_->setMinimumWidth(0);
+    controlCard_->setMaximumWidth(0);
+    controlCard_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
 
-    auto *connectGroup = new QGroupBox("会话配置", controlDialog_);
+    auto *controlCardLayout = new QVBoxLayout(controlCard_);
+    controlCardLayout->setContentsMargins(6, 6, 6, 6);
+    controlCardLayout->setSpacing(6);
+
+    auto *controlHeaderLayout = new QHBoxLayout();
+    controlCardTitle_ = new QLabel("调试控制台", controlCard_);
+    controlCardCloseButton_ = new QPushButton("收起", controlCard_);
+    controlHeaderLayout->addWidget(controlCardTitle_, 1);
+    controlHeaderLayout->addWidget(controlCardCloseButton_);
+    controlCardLayout->addLayout(controlHeaderLayout);
+
+    controlCardAnim_ = new QPropertyAnimation(controlCard_, "maximumWidth", this);
+    controlCardAnim_->setDuration(200);
+    controlCardAnim_->setEasingCurve(QEasingCurve::OutCubic);
+    connect(controlCardAnim_, &QPropertyAnimation::finished, this, &MainWindow::onControlCardAnimationFinished);
+
+    auto *connectGroup = new QGroupBox("会话配置", controlCard_);
     auto *connectForm = new QFormLayout(connectGroup);
 
     busCombo_ = new QComboBox(connectGroup);
@@ -112,7 +128,7 @@ MainWindow::MainWindow(QWidget *parent)
     connectForm->addRow("模式", simulationModeCheck_);
     connectForm->addRow("连接", connectButton_);
 
-    controlToolBox_ = new QToolBox(controlDialog_);
+    controlToolBox_ = new QToolBox(controlCard_);
 
     auto *modbusPage = new QWidget(controlToolBox_);
     auto *modbusLayout = new QGridLayout(modbusPage);
@@ -226,12 +242,40 @@ MainWindow::MainWindow(QWidget *parent)
     viewLayout->addStretch();
     viewLayout->addWidget(workspacePathLabel_);
 
+    auto *statusPage = new QWidget(controlToolBox_);
+    auto *statusForm = new QFormLayout(statusPage);
+    statusConnectedValue_ = new QLabel("false", statusPage);
+    statusBusValue_ = new QLabel("RS485", statusPage);
+    statusHealthValue_ = new QLabel("Offline", statusPage);
+    statusThemeValue_ = new QLabel("engineering", statusPage);
+    statusForm->addRow("连接状态", statusConnectedValue_);
+    statusForm->addRow("总线", statusBusValue_);
+    statusForm->addRow("链路健康", statusHealthValue_);
+    statusForm->addRow("主题", statusThemeValue_);
+    statusForm->addItem(new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Expanding));
+
+    auto *helpPage = new QWidget(controlToolBox_);
+    auto *helpLayout = new QVBoxLayout(helpPage);
+    auto *helpLabel = new QLabel(helpPage);
+    helpLabel->setWordWrap(true);
+    helpLabel->setText(
+        "左侧图标说明:\n"
+        "端口/配置/监视/日志/运行/状态/停止/帮助\n\n"
+        "串口调试助手指令:\n"
+        "read <addr> <count>\nwrite <addr> <value>\nwritem <addr> <v1> <v2> ...\n"
+        "canread <index> <sub>\ncanwrite <index> <sub> <value>\ncanrpdo <value>\n"
+        "cantpdo | heartbeat | emcy <code> | emcyread | nmt <state>");
+    helpLayout->addWidget(helpLabel);
+    helpLayout->addStretch();
+
     controlToolBox_->addItem(modbusPage, style()->standardIcon(QStyle::SP_DriveHDIcon), "RS485参数");
     controlToolBox_->addItem(canPage, style()->standardIcon(QStyle::SP_BrowserReload), "CANopen调试");
     controlToolBox_->addItem(viewPage, style()->standardIcon(QStyle::SP_FileDialogDetailedView), "界面与波形");
+    controlToolBox_->addItem(statusPage, style()->standardIcon(QStyle::SP_DialogApplyButton), "运行状态");
+    controlToolBox_->addItem(helpPage, style()->standardIcon(QStyle::SP_MessageBoxInformation), "帮助");
 
-    controlDialogLayout->addWidget(connectGroup);
-    controlDialogLayout->addWidget(controlToolBox_, 1);
+    controlCardLayout->addWidget(connectGroup);
+    controlCardLayout->addWidget(controlToolBox_, 1);
 
     auto *rightPane = new QWidget(splitter);
     auto *rightLayout = new QVBoxLayout(rightPane);
@@ -290,10 +334,13 @@ MainWindow::MainWindow(QWidget *parent)
     rightLayout->addWidget(logPanel_, 1);
 
     splitter->addWidget(leftPane);
+    splitter->addWidget(controlCard_);
     splitter->addWidget(rightPane);
     splitter->setStretchFactor(0, 0);
-    splitter->setStretchFactor(1, 1);
-    splitter->setSizes({92, 1220});
+    splitter->setStretchFactor(1, 0);
+    splitter->setStretchFactor(2, 1);
+    splitter->setCollapsible(1, false);
+    splitter->setSizes({92, 0, 1220});
 
     rootLayout->addWidget(phaseLabel_);
     rootLayout->addWidget(splitter, 1);
@@ -355,36 +402,8 @@ MainWindow::MainWindow(QWidget *parent)
     }
     applyTheme(currentThemeId_);
 
-    statusDialog_ = new QDialog(this, Qt::Dialog | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
-    statusDialog_->setWindowTitle("运行状态");
-    statusDialog_->setMinimumSize(340, 210);
-    auto *statusForm = new QFormLayout(statusDialog_);
-    statusConnectedValue_ = new QLabel("false", statusDialog_);
-    statusBusValue_ = new QLabel("RS485", statusDialog_);
-    statusHealthValue_ = new QLabel("Offline", statusDialog_);
-    statusThemeValue_ = new QLabel("engineering", statusDialog_);
-    statusForm->addRow("连接状态", statusConnectedValue_);
-    statusForm->addRow("总线", statusBusValue_);
-    statusForm->addRow("链路健康", statusHealthValue_);
-    statusForm->addRow("主题", statusThemeValue_);
-
-    helpDialog_ = new QDialog(this, Qt::Dialog | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
-    helpDialog_->setWindowTitle("帮助");
-    helpDialog_->setMinimumSize(520, 320);
-    auto *helpLayout = new QVBoxLayout(helpDialog_);
-    auto *helpLabel = new QLabel(helpDialog_);
-    helpLabel->setWordWrap(true);
-    helpLabel->setText(
-        "左侧图标说明:\n"
-        "端口/配置/监视/日志/运行/状态/停止/帮助\n\n"
-        "串口调试助手指令:\n"
-        "read <addr> <count>\nwrite <addr> <value>\nwritem <addr> <v1> <v2> ...\n"
-        "canread <index> <sub>\ncanwrite <index> <sub> <value>\ncanrpdo <value>\n"
-        "cantpdo | heartbeat | emcy <code> | emcyread | nmt <state>");
-    helpLayout->addWidget(helpLabel);
-
-    controlDialog_->hide();
-    appendLog("图标化控制台已启用。");
+    connect(controlCardCloseButton_, &QPushButton::clicked, this, &MainWindow::hideControlCard);
+    appendLog("图标化卡片控制台已启用。");
 
     if (QFileInfo::exists(workspacePath_)) {
         onLoadWorkspaceClicked();
@@ -393,20 +412,17 @@ MainWindow::MainWindow(QWidget *parent)
 
 void MainWindow::onPortClicked()
 {
-    controlToolBox_->setCurrentIndex(0);
-    showPopupDialog(controlDialog_);
+    showControlCard(0, "端口与RS485参数");
 }
 
 void MainWindow::onConfigClicked()
 {
-    controlToolBox_->setCurrentIndex(0);
-    showPopupDialog(controlDialog_);
+    showControlCard(2, "配置与波形");
 }
 
 void MainWindow::onMonitorClicked()
 {
-    controlToolBox_->setCurrentIndex(1);
-    showPopupDialog(controlDialog_);
+    showControlCard(1, "监视与CANopen调试");
 }
 
 void MainWindow::onLogsClicked()
@@ -453,12 +469,12 @@ void MainWindow::onStatusClicked()
     }
     statusHealthValue_->setText(health);
     statusThemeValue_->setText(currentThemeId_);
-    showPopupDialog(statusDialog_);
+    showControlCard(3, "运行状态");
 }
 
 void MainWindow::onHelpClicked()
 {
-    showPopupDialog(helpDialog_);
+    showControlCard(4, "帮助");
 }
 
 void MainWindow::onSendCommandClicked()
@@ -940,48 +956,59 @@ void MainWindow::appendLog(const QString &message, const QString &level)
     logOutput_->appendPlainText(QString("[%1] [%2] %3").arg(ts, level, message));
 }
 
-void MainWindow::showPopupDialog(QDialog *dialog)
+void MainWindow::showControlCard(int pageIndex, const QString &title)
 {
-    if (dialog == nullptr) {
+    if (controlCard_ == nullptr || controlToolBox_ == nullptr || controlCardAnim_ == nullptr) {
         return;
     }
-    if (dialog->isVisible()) {
-        dialog->raise();
-        dialog->activateWindow();
+    if (pageIndex >= 0 && pageIndex < controlToolBox_->count()) {
+        controlToolBox_->setCurrentIndex(pageIndex);
+        controlCardTitle_->setText(title.isEmpty() ? controlToolBox_->itemText(pageIndex) : title);
+    }
+
+    controlCard_->setVisible(true);
+    controlCard_->setMinimumWidth(0);
+    if (controlCardAnim_->state() == QAbstractAnimation::Running) {
+        controlCardAnim_->stop();
+    }
+    const int startWidth = qMax(0, controlCard_->maximumWidth());
+    controlCardAnim_->setStartValue(startWidth);
+    controlCardAnim_->setEndValue(controlCardExpandedWidth_);
+    controlCardAnim_->start();
+}
+
+void MainWindow::hideControlCard()
+{
+    if (controlCard_ == nullptr || controlCardAnim_ == nullptr) {
         return;
     }
-
-    QSize size = dialog->sizeHint();
-    if (!size.isValid()) {
-        size = QSize(460, 600);
+    if (controlCardAnim_->state() == QAbstractAnimation::Running) {
+        controlCardAnim_->stop();
     }
+    const int startWidth = qMax(0, controlCard_->maximumWidth());
+    if (startWidth == 0) {
+        controlCard_->setVisible(false);
+        return;
+    }
+    controlCardAnim_->setStartValue(startWidth);
+    controlCardAnim_->setEndValue(0);
+    controlCardAnim_->start();
+}
 
-    const QPoint centerGlobal = mapToGlobal(rect().center());
-    const QRect endRect(centerGlobal.x() - size.width() / 2,
-                        centerGlobal.y() - size.height() / 2,
-                        size.width(),
-                        size.height());
-    const QRect startRect = endRect.translated(80, 30);
-
-    dialog->setGeometry(startRect);
-    dialog->setWindowOpacity(0.0);
-    dialog->show();
-
-    auto *moveAnim = new QPropertyAnimation(dialog, "geometry", dialog);
-    moveAnim->setDuration(180);
-    moveAnim->setEasingCurve(QEasingCurve::OutCubic);
-    moveAnim->setStartValue(startRect);
-    moveAnim->setEndValue(endRect);
-
-    auto *fadeAnim = new QPropertyAnimation(dialog, "windowOpacity", dialog);
-    fadeAnim->setDuration(180);
-    fadeAnim->setStartValue(0.0);
-    fadeAnim->setEndValue(1.0);
-
-    auto *group = new QParallelAnimationGroup(dialog);
-    group->addAnimation(moveAnim);
-    group->addAnimation(fadeAnim);
-    group->start(QAbstractAnimation::DeleteWhenStopped);
+void MainWindow::onControlCardAnimationFinished()
+{
+    if (controlCard_ == nullptr) {
+        return;
+    }
+    const int currentWidth = controlCard_->maximumWidth();
+    if (currentWidth <= 0) {
+        controlCard_->setVisible(false);
+        controlCard_->setMaximumWidth(0);
+        controlCard_->setMinimumWidth(0);
+        return;
+    }
+    controlCard_->setVisible(true);
+    controlCard_->setMinimumWidth(0);
 }
 
 bool MainWindow::parseTokenU16(const QString &token, quint16 *value) const
