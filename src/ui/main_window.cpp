@@ -1,12 +1,16 @@
 ﻿#include "ui/main_window.h"
 
 #include <QApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QParallelAnimationGroup>
+#include <QPropertyAnimation>
+#include <QRegularExpression>
 #include <QSplitter>
 #include <QStyle>
 #include <QStringList>
@@ -19,6 +23,22 @@
 #include "ui/widgets/gauge_widget.h"
 #include "ui/widgets/state_lamp_widget.h"
 #include "ui/workspace_state.h"
+
+namespace {
+
+QToolButton *createIconButton(const QString &iconPath, const QString &text, QWidget *parent)
+{
+    auto *button = new QToolButton(parent);
+    button->setIcon(QIcon(iconPath));
+    button->setIconSize(QSize(28, 28));
+    button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    button->setText(text);
+    button->setMinimumSize(74, 64);
+    button->setAutoRaise(true);
+    return button;
+}
+
+} // namespace
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -42,10 +62,34 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto *leftPane = new QWidget(splitter);
     auto *leftLayout = new QVBoxLayout(leftPane);
-    leftLayout->setContentsMargins(4, 4, 4, 4);
-    leftLayout->setSpacing(8);
+    leftLayout->setContentsMargins(2, 2, 2, 2);
+    leftLayout->setSpacing(6);
 
-    auto *connectGroup = new QGroupBox("会话配置", leftPane);
+    portButton_ = createIconButton(":/icons/com.png", "端口", leftPane);
+    configButton_ = createIconButton(":/icons/config.png", "配置", leftPane);
+    monitorButton_ = createIconButton(":/icons/monitor.png", "监视", leftPane);
+    logsButton_ = createIconButton(":/icons/logs.png", "日志", leftPane);
+    runButton_ = createIconButton(":/icons/run.png", "运行", leftPane);
+    statusButton_ = createIconButton(":/icons/status.png", "状态", leftPane);
+    stopButton_ = createIconButton(":/icons/stop.png", "停止", leftPane);
+    helpButton_ = createIconButton(":/icons/help.png", "帮助", leftPane);
+
+    leftLayout->addWidget(portButton_);
+    leftLayout->addWidget(configButton_);
+    leftLayout->addWidget(monitorButton_);
+    leftLayout->addWidget(logsButton_);
+    leftLayout->addWidget(runButton_);
+    leftLayout->addWidget(statusButton_);
+    leftLayout->addWidget(stopButton_);
+    leftLayout->addWidget(helpButton_);
+    leftLayout->addStretch();
+
+    controlDialog_ = new QDialog(this, Qt::Dialog | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
+    controlDialog_->setWindowTitle("调试控制台");
+    controlDialog_->setMinimumSize(480, 640);
+    auto *controlDialogLayout = new QVBoxLayout(controlDialog_);
+
+    auto *connectGroup = new QGroupBox("会话配置", controlDialog_);
     auto *connectForm = new QFormLayout(connectGroup);
 
     busCombo_ = new QComboBox(connectGroup);
@@ -68,7 +112,7 @@ MainWindow::MainWindow(QWidget *parent)
     connectForm->addRow("模式", simulationModeCheck_);
     connectForm->addRow("连接", connectButton_);
 
-    controlToolBox_ = new QToolBox(leftPane);
+    controlToolBox_ = new QToolBox(controlDialog_);
 
     auto *modbusPage = new QWidget(controlToolBox_);
     auto *modbusLayout = new QGridLayout(modbusPage);
@@ -186,8 +230,8 @@ MainWindow::MainWindow(QWidget *parent)
     controlToolBox_->addItem(canPage, style()->standardIcon(QStyle::SP_BrowserReload), "CANopen调试");
     controlToolBox_->addItem(viewPage, style()->standardIcon(QStyle::SP_FileDialogDetailedView), "界面与波形");
 
-    leftLayout->addWidget(connectGroup);
-    leftLayout->addWidget(controlToolBox_, 1);
+    controlDialogLayout->addWidget(connectGroup);
+    controlDialogLayout->addWidget(controlToolBox_, 1);
 
     auto *rightPane = new QWidget(splitter);
     auto *rightLayout = new QVBoxLayout(rightPane);
@@ -216,17 +260,40 @@ MainWindow::MainWindow(QWidget *parent)
     statusPaneLayout->addWidget(faultBar_);
     statusPaneLayout->addStretch();
 
-    dashboardCanvas_->addPanel("speed_gauge", "速度仪表", speedGauge_, QRect(24, 24, 380, 300));
-    dashboardCanvas_->addPanel("position_gauge", "位置仪表", positionGauge_, QRect(420, 24, 380, 300));
-    dashboardCanvas_->addPanel("status_panel", "状态组件", statusPane, QRect(816, 24, 280, 300));
+    dashboardCanvas_->addPanel("speed_gauge", "速度仪表", speedGauge_, QRect(24, 24, 440, 320));
+    dashboardCanvas_->addPanel("position_gauge", "位置仪表", positionGauge_, QRect(480, 24, 440, 320));
+    dashboardCanvas_->addPanel("status_panel", "状态组件", statusPane, QRect(936, 24, 280, 320));
+
+    auto *commandGroup = new QGroupBox("串口调试助手", rightPane);
+    auto *commandLayout = new QHBoxLayout(commandGroup);
+    commandInput_ = new QLineEdit(commandGroup);
+    commandInput_->setPlaceholderText("read 0x2000 1 | write 0x2000 1200 | canread 0x2000 0");
+    sendCommandButton_ = new QPushButton("发送", commandGroup);
+    clearLogButton_ = new QPushButton("清空", commandGroup);
+    commandLayout->addWidget(commandInput_, 1);
+    commandLayout->addWidget(sendCommandButton_);
+    commandLayout->addWidget(clearLogButton_);
+
+    logPanel_ = new QWidget(rightPane);
+    auto *logPanelLayout = new QVBoxLayout(logPanel_);
+    logPanelLayout->setContentsMargins(0, 0, 0, 0);
+    auto *logGroup = new QGroupBox("日志区", logPanel_);
+    auto *logLayout = new QVBoxLayout(logGroup);
+    logOutput_ = new QPlainTextEdit(logGroup);
+    logOutput_->setReadOnly(true);
+    logOutput_->setMaximumBlockCount(3000);
+    logLayout->addWidget(logOutput_);
+    logPanelLayout->addWidget(logGroup);
 
     rightLayout->addWidget(dashboardCanvas_, 1);
+    rightLayout->addWidget(commandGroup);
+    rightLayout->addWidget(logPanel_, 1);
 
     splitter->addWidget(leftPane);
     splitter->addWidget(rightPane);
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({380, 900});
+    splitter->setSizes({92, 1220});
 
     rootLayout->addWidget(phaseLabel_);
     rootLayout->addWidget(splitter, 1);
@@ -246,6 +313,15 @@ MainWindow::MainWindow(QWidget *parent)
     connect(&telemetryTimer_, &QTimer::timeout, this, &MainWindow::onTelemetryTick);
     connect(&rs485MonitorTimer_, &QTimer::timeout, this, &MainWindow::onRs485MonitorTick);
     connect(&canMonitorTimer_, &QTimer::timeout, this, &MainWindow::onCanMonitorTick);
+
+    connect(portButton_, &QToolButton::clicked, this, &MainWindow::onPortClicked);
+    connect(configButton_, &QToolButton::clicked, this, &MainWindow::onConfigClicked);
+    connect(monitorButton_, &QToolButton::clicked, this, &MainWindow::onMonitorClicked);
+    connect(logsButton_, &QToolButton::clicked, this, &MainWindow::onLogsClicked);
+    connect(runButton_, &QToolButton::clicked, this, &MainWindow::onRunClicked);
+    connect(statusButton_, &QToolButton::clicked, this, &MainWindow::onStatusClicked);
+    connect(stopButton_, &QToolButton::clicked, this, &MainWindow::onStopClicked);
+    connect(helpButton_, &QToolButton::clicked, this, &MainWindow::onHelpClicked);
 
     connect(connectButton_, &QPushButton::clicked, this, &MainWindow::onConnectClicked);
 
@@ -269,6 +345,9 @@ MainWindow::MainWindow(QWidget *parent)
     connect(loadWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onLoadWorkspaceClicked);
     connect(resetWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onResetWorkspaceClicked);
     connect(openWaveformButton_, &QPushButton::clicked, this, &MainWindow::onOpenWaveformClicked);
+    connect(sendCommandButton_, &QPushButton::clicked, this, &MainWindow::onSendCommandClicked);
+    connect(clearLogButton_, &QPushButton::clicked, this, &MainWindow::onClearLogClicked);
+    connect(commandInput_, &QLineEdit::returnPressed, this, &MainWindow::onSendCommandClicked);
 
     const int themeIndex = themeCombo_->findData(currentThemeId_);
     if (themeIndex >= 0) {
@@ -276,9 +355,127 @@ MainWindow::MainWindow(QWidget *parent)
     }
     applyTheme(currentThemeId_);
 
+    statusDialog_ = new QDialog(this, Qt::Dialog | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
+    statusDialog_->setWindowTitle("运行状态");
+    statusDialog_->setMinimumSize(340, 210);
+    auto *statusForm = new QFormLayout(statusDialog_);
+    statusConnectedValue_ = new QLabel("false", statusDialog_);
+    statusBusValue_ = new QLabel("RS485", statusDialog_);
+    statusHealthValue_ = new QLabel("Offline", statusDialog_);
+    statusThemeValue_ = new QLabel("engineering", statusDialog_);
+    statusForm->addRow("连接状态", statusConnectedValue_);
+    statusForm->addRow("总线", statusBusValue_);
+    statusForm->addRow("链路健康", statusHealthValue_);
+    statusForm->addRow("主题", statusThemeValue_);
+
+    helpDialog_ = new QDialog(this, Qt::Dialog | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
+    helpDialog_->setWindowTitle("帮助");
+    helpDialog_->setMinimumSize(520, 320);
+    auto *helpLayout = new QVBoxLayout(helpDialog_);
+    auto *helpLabel = new QLabel(helpDialog_);
+    helpLabel->setWordWrap(true);
+    helpLabel->setText(
+        "左侧图标说明:\n"
+        "端口/配置/监视/日志/运行/状态/停止/帮助\n\n"
+        "串口调试助手指令:\n"
+        "read <addr> <count>\nwrite <addr> <value>\nwritem <addr> <v1> <v2> ...\n"
+        "canread <index> <sub>\ncanwrite <index> <sub> <value>\ncanrpdo <value>\n"
+        "cantpdo | heartbeat | emcy <code> | emcyread | nmt <state>");
+    helpLayout->addWidget(helpLabel);
+
+    controlDialog_->hide();
+    appendLog("图标化控制台已启用。");
+
     if (QFileInfo::exists(workspacePath_)) {
         onLoadWorkspaceClicked();
     }
+}
+
+void MainWindow::onPortClicked()
+{
+    controlToolBox_->setCurrentIndex(0);
+    showPopupDialog(controlDialog_);
+}
+
+void MainWindow::onConfigClicked()
+{
+    controlToolBox_->setCurrentIndex(0);
+    showPopupDialog(controlDialog_);
+}
+
+void MainWindow::onMonitorClicked()
+{
+    controlToolBox_->setCurrentIndex(1);
+    showPopupDialog(controlDialog_);
+}
+
+void MainWindow::onLogsClicked()
+{
+    const bool visible = !logPanel_->isVisible();
+    logPanel_->setVisible(visible);
+    appendLog(visible ? "日志区已展开" : "日志区已隐藏");
+}
+
+void MainWindow::onRunClicked()
+{
+    if (!session_.isRunning()) {
+        onConnectClicked();
+    } else {
+        appendLog("会话已连接，无需重复运行。");
+    }
+}
+
+void MainWindow::onStopClicked()
+{
+    if (session_.isRunning()) {
+        onConnectClicked();
+    } else {
+        appendLog("会话未连接，无需停止。", "WARN");
+    }
+}
+
+void MainWindow::onStatusClicked()
+{
+    statusConnectedValue_->setText(session_.isRunning() ? "true" : "false");
+    statusBusValue_->setText(busTypeToString(static_cast<BusType>(busCombo_->currentData().toInt())));
+
+    QString health = "Offline";
+    switch (session_.health()) {
+    case LinkHealth::Online:
+        health = "Online";
+        break;
+    case LinkHealth::Degraded:
+        health = "Degraded";
+        break;
+    case LinkHealth::Offline:
+        health = "Offline";
+        break;
+    }
+    statusHealthValue_->setText(health);
+    statusThemeValue_->setText(currentThemeId_);
+    showPopupDialog(statusDialog_);
+}
+
+void MainWindow::onHelpClicked()
+{
+    showPopupDialog(helpDialog_);
+}
+
+void MainWindow::onSendCommandClicked()
+{
+    const QString line = commandInput_->text().trimmed();
+    if (line.isEmpty()) {
+        return;
+    }
+    appendLog(QString("CMD> %1").arg(line), "TX");
+    executeTextCommand(line);
+    commandInput_->clear();
+}
+
+void MainWindow::onClearLogClicked()
+{
+    logOutput_->clear();
+    appendLog("日志已清空。");
 }
 
 void MainWindow::onConnectClicked()
@@ -296,6 +493,7 @@ void MainWindow::onConnectClicked()
         setModbusControlsEnabled(false);
         setCanControlsEnabled(false);
         refreshStatus("状态: 已断开");
+        appendLog("连接已断开。");
         return;
     }
 
@@ -303,6 +501,7 @@ void MainWindow::onConnectClicked()
     QString error;
     if (!session_.start(config, simulationModeCheck_->isChecked(), &error)) {
         refreshStatus(QString("状态: 连接失败 (%1)").arg(error));
+        appendLog(QString("连接失败: %1").arg(error), "ERROR");
         return;
     }
 
@@ -317,6 +516,10 @@ void MainWindow::onConnectClicked()
                       .arg(busTypeToString(config.busType))
                       .arg(config.nodeId)
                       .arg(modeText));
+    appendLog(QString("连接成功: bus=%1 node=%2 mode=%3")
+                  .arg(busTypeToString(config.busType))
+                  .arg(config.nodeId)
+                  .arg(modeText));
 }
 
 void MainWindow::onReadHoldingClicked()
@@ -664,6 +867,7 @@ bool MainWindow::executeCommand(const Command &command, const QString &operation
     QString error;
     if (!session_.sendCommand(command, &response, &error)) {
         responseLabel_->setText(QString("最近响应: %1失败 (%2)").arg(operationName, error));
+        appendLog(QString("%1失败: %2").arg(operationName, error), "ERROR");
         return false;
     }
 
@@ -683,6 +887,7 @@ bool MainWindow::executeCommand(const Command &command, const QString &operation
                                 .arg(response.functionCode, 2, 16, QLatin1Char('0'))
                                 .arg(wordsText)
                                 .arg(QString(response.payload.toHex(' '))));
+    appendLog(QString("%1成功 words=[%2]").arg(operationName, wordsText), "RX");
     return true;
 }
 
@@ -724,4 +929,233 @@ void MainWindow::applyTheme(const QString &themeId)
 void MainWindow::refreshStatus(const QString &message)
 {
     statusLabel_->setText(message);
+}
+
+void MainWindow::appendLog(const QString &message, const QString &level)
+{
+    if (logOutput_ == nullptr) {
+        return;
+    }
+    const QString ts = QDateTime::currentDateTime().toString("hh:mm:ss.zzz");
+    logOutput_->appendPlainText(QString("[%1] [%2] %3").arg(ts, level, message));
+}
+
+void MainWindow::showPopupDialog(QDialog *dialog)
+{
+    if (dialog == nullptr) {
+        return;
+    }
+    if (dialog->isVisible()) {
+        dialog->raise();
+        dialog->activateWindow();
+        return;
+    }
+
+    QSize size = dialog->sizeHint();
+    if (!size.isValid()) {
+        size = QSize(460, 600);
+    }
+
+    const QPoint centerGlobal = mapToGlobal(rect().center());
+    const QRect endRect(centerGlobal.x() - size.width() / 2,
+                        centerGlobal.y() - size.height() / 2,
+                        size.width(),
+                        size.height());
+    const QRect startRect = endRect.translated(80, 30);
+
+    dialog->setGeometry(startRect);
+    dialog->setWindowOpacity(0.0);
+    dialog->show();
+
+    auto *moveAnim = new QPropertyAnimation(dialog, "geometry", dialog);
+    moveAnim->setDuration(180);
+    moveAnim->setEasingCurve(QEasingCurve::OutCubic);
+    moveAnim->setStartValue(startRect);
+    moveAnim->setEndValue(endRect);
+
+    auto *fadeAnim = new QPropertyAnimation(dialog, "windowOpacity", dialog);
+    fadeAnim->setDuration(180);
+    fadeAnim->setStartValue(0.0);
+    fadeAnim->setEndValue(1.0);
+
+    auto *group = new QParallelAnimationGroup(dialog);
+    group->addAnimation(moveAnim);
+    group->addAnimation(fadeAnim);
+    group->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+bool MainWindow::parseTokenU16(const QString &token, quint16 *value) const
+{
+    bool ok = false;
+    const uint parsed = token.toUInt(&ok, 0);
+    if (!ok || parsed > 0xFFFF) {
+        return false;
+    }
+    if (value != nullptr) {
+        *value = static_cast<quint16>(parsed);
+    }
+    return true;
+}
+
+void MainWindow::executeTextCommand(const QString &line)
+{
+    const QStringList parts = line.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+    if (parts.isEmpty()) {
+        return;
+    }
+
+    const QString cmd = parts.first().toLower();
+    auto usage = [this](const QString &u) { appendLog(QString("指令格式: %1").arg(u), "WARN"); };
+
+    if (cmd == "read" && parts.size() == 3) {
+        quint16 addr = 0;
+        quint16 count = 0;
+        if (!parseTokenU16(parts.at(1), &addr) || !parseTokenU16(parts.at(2), &count)) {
+            usage("read <addr> <count>");
+            return;
+        }
+        Command c;
+        c.commandCode = 0x03;
+        c.index = addr;
+        c.words = {count};
+        executeCommand(c, "CMD读寄存器");
+        return;
+    }
+
+    if (cmd == "write" && parts.size() == 3) {
+        quint16 addr = 0;
+        quint16 value = 0;
+        if (!parseTokenU16(parts.at(1), &addr) || !parseTokenU16(parts.at(2), &value)) {
+            usage("write <addr> <value>");
+            return;
+        }
+        Command c;
+        c.commandCode = 0x06;
+        c.index = addr;
+        c.words = {value};
+        executeCommand(c, "CMD写单寄存器");
+        return;
+    }
+
+    if (cmd == "writem" && parts.size() >= 4) {
+        quint16 addr = 0;
+        if (!parseTokenU16(parts.at(1), &addr)) {
+            usage("writem <addr> <v1> <v2> ...");
+            return;
+        }
+        QVector<quint16> values;
+        for (int i = 2; i < parts.size(); ++i) {
+            quint16 v = 0;
+            if (!parseTokenU16(parts.at(i), &v)) {
+                usage("writem <addr> <v1> <v2> ...");
+                return;
+            }
+            values.push_back(v);
+        }
+        Command c;
+        c.commandCode = 0x10;
+        c.index = addr;
+        c.words = values;
+        executeCommand(c, "CMD写多寄存器");
+        return;
+    }
+
+    if (cmd == "canread" && parts.size() == 3) {
+        quint16 index = 0;
+        quint16 sub = 0;
+        if (!parseTokenU16(parts.at(1), &index) || !parseTokenU16(parts.at(2), &sub)) {
+            usage("canread <index> <sub>");
+            return;
+        }
+        Command c;
+        c.commandCode = 0x40;
+        c.index = index;
+        c.words = {sub};
+        executeCommand(c, "CMD CAN SDO读");
+        return;
+    }
+
+    if (cmd == "canwrite" && parts.size() == 4) {
+        quint16 index = 0;
+        quint16 sub = 0;
+        quint16 value = 0;
+        if (!parseTokenU16(parts.at(1), &index) || !parseTokenU16(parts.at(2), &sub) || !parseTokenU16(parts.at(3), &value)) {
+            usage("canwrite <index> <sub> <value>");
+            return;
+        }
+        Command c;
+        c.commandCode = 0x23;
+        c.index = index;
+        c.words = {sub, value};
+        executeCommand(c, "CMD CAN SDO写");
+        return;
+    }
+
+    if (cmd == "canrpdo" && parts.size() == 2) {
+        quint16 value = 0;
+        if (!parseTokenU16(parts.at(1), &value)) {
+            usage("canrpdo <value>");
+            return;
+        }
+        Command c;
+        c.commandCode = 0x20;
+        c.index = 0x1600;
+        c.words = {value};
+        executeCommand(c, "CMD CAN RPDO写");
+        return;
+    }
+
+    if (cmd == "cantpdo") {
+        Command c;
+        c.commandCode = 0x1A;
+        c.index = 0x1A00;
+        executeCommand(c, "CMD CAN TPDO读");
+        return;
+    }
+
+    if (cmd == "heartbeat") {
+        Command c;
+        c.commandCode = 0x70;
+        c.index = 0x1017;
+        executeCommand(c, "CMD Heartbeat");
+        return;
+    }
+
+    if (cmd == "emcy" && parts.size() == 2) {
+        quint16 code = 0;
+        if (!parseTokenU16(parts.at(1), &code)) {
+            usage("emcy <code>");
+            return;
+        }
+        Command c;
+        c.commandCode = 0x81;
+        c.index = 0x1001;
+        c.words = {code};
+        executeCommand(c, "CMD 注入EMCY");
+        return;
+    }
+
+    if (cmd == "emcyread") {
+        Command c;
+        c.commandCode = 0x80;
+        c.index = 0x1003;
+        executeCommand(c, "CMD 读取EMCY");
+        return;
+    }
+
+    if (cmd == "nmt" && parts.size() == 2) {
+        quint16 state = 0;
+        if (!parseTokenU16(parts.at(1), &state)) {
+            usage("nmt <state>");
+            return;
+        }
+        Command c;
+        c.commandCode = 0x01;
+        c.index = 0x0000;
+        c.words = {state};
+        executeCommand(c, "CMD NMT");
+        return;
+    }
+
+    appendLog("未知指令，点击帮助图标查看示例。", "WARN");
 }

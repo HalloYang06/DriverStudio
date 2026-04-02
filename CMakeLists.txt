@@ -10,6 +10,7 @@ set(CMAKE_AUTOUIC ON)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Test)
 
 set(DRIVER_STUDIO_SOURCES
+    resource/app_icons.qrc
     src/main.cpp
     src/core/bus_session_config.cpp
     src/core/bus_types.cpp

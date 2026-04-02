@@ -1,4 +1,4 @@
-#include "ui/waveform_window.h"
+﻿#include "ui/waveform_window.h"
 
 #include <QPushButton>
 #include <QVBoxLayout>

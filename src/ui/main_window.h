@@ -2,12 +2,16 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMainWindow>
+#include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTimer>
+#include <QToolButton>
 
 #include "service/session_service.h"
 #include "service/simulation_data_source.h"
@@ -25,6 +29,15 @@ public:
     explicit MainWindow(QWidget *parent = nullptr);
 
 private slots:
+    void onPortClicked();
+    void onConfigClicked();
+    void onMonitorClicked();
+    void onLogsClicked();
+    void onRunClicked();
+    void onStopClicked();
+    void onStatusClicked();
+    void onHelpClicked();
+
     void onConnectClicked();
 
     void onReadHoldingClicked();
@@ -49,6 +62,8 @@ private slots:
     void onLoadWorkspaceClicked();
     void onResetWorkspaceClicked();
     void onOpenWaveformClicked();
+    void onSendCommandClicked();
+    void onClearLogClicked();
 
     void onTelemetryTick();
 
@@ -61,6 +76,10 @@ private:
     void setCanControlsEnabled(bool enabled);
     void applyTheme(const QString &themeId);
     void refreshStatus(const QString &message);
+    void appendLog(const QString &message, const QString &level = "INFO");
+    void showPopupDialog(QDialog *dialog);
+    bool parseTokenU16(const QString &token, quint16 *value) const;
+    void executeTextCommand(const QString &line);
 
     SessionService session_{};
     SimulationDataSource dataSource_{};
@@ -111,6 +130,29 @@ private:
     StateLampWidget *stateLamp_{nullptr};
     QProgressBar *faultBar_{nullptr};
     WaveformWindow *waveformWindow_{nullptr};
+
+    QDialog *controlDialog_{nullptr};
+    QDialog *statusDialog_{nullptr};
+    QDialog *helpDialog_{nullptr};
+    QLabel *statusConnectedValue_{nullptr};
+    QLabel *statusBusValue_{nullptr};
+    QLabel *statusHealthValue_{nullptr};
+    QLabel *statusThemeValue_{nullptr};
+
+    QToolButton *portButton_{nullptr};
+    QToolButton *configButton_{nullptr};
+    QToolButton *helpButton_{nullptr};
+    QToolButton *logsButton_{nullptr};
+    QToolButton *monitorButton_{nullptr};
+    QToolButton *runButton_{nullptr};
+    QToolButton *statusButton_{nullptr};
+    QToolButton *stopButton_{nullptr};
+
+    QPlainTextEdit *logOutput_{nullptr};
+    QLineEdit *commandInput_{nullptr};
+    QPushButton *sendCommandButton_{nullptr};
+    QPushButton *clearLogButton_{nullptr};
+    QWidget *logPanel_{nullptr};
 
     QString currentThemeId_{"engineering"};
     QString workspacePath_;
