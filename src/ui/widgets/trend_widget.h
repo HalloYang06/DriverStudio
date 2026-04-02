@@ -10,6 +10,7 @@ public:
     explicit TrendWidget(const QString &title, QWidget *parent = nullptr);
 
     void appendValue(double value);
+    void clear();
 
 protected:
     void paintEvent(QPaintEvent *event) override;

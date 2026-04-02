@@ -7,172 +7,197 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QSplitter>
+#include <QStyle>
 #include <QStringList>
+#include <QToolBox>
 #include <QVBoxLayout>
 
 #include "ui/dashboard_canvas.h"
 #include "ui/theme_manager.h"
+#include "ui/waveform_window.h"
 #include "ui/widgets/gauge_widget.h"
 #include "ui/widgets/state_lamp_widget.h"
-#include "ui/widgets/trend_widget.h"
 #include "ui/workspace_state.h"
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
     setWindowTitle("Driver Studio v1.1 - Phase D");
-    resize(1220, 860);
+    resize(1320, 860);
 
     const QDir cwd(QDir::currentPath());
     cwd.mkpath("workspace");
     workspacePath_ = cwd.filePath("workspace/default_workspace.json");
 
     auto *central = new QWidget(this);
-    auto *layout = new QVBoxLayout(central);
+    auto *rootLayout = new QVBoxLayout(central);
 
     phaseLabel_ = new QLabel("当前阶段: Phase D 仪表盘组件化 + Workspace + 主题", this);
     statusLabel_ = new QLabel("状态: 未连接", this);
     telemetryLabel_ = new QLabel("Telemetry: speed=0 rpm, position=0 deg, current=0 A", this);
     responseLabel_ = new QLabel("最近响应: 无", this);
 
-    auto *connectGroup = new QGroupBox("会话配置", this);
+    auto *splitter = new QSplitter(Qt::Horizontal, this);
+
+    auto *leftPane = new QWidget(splitter);
+    auto *leftLayout = new QVBoxLayout(leftPane);
+    leftLayout->setContentsMargins(4, 4, 4, 4);
+    leftLayout->setSpacing(8);
+
+    auto *connectGroup = new QGroupBox("会话配置", leftPane);
     auto *connectForm = new QFormLayout(connectGroup);
 
-    busCombo_ = new QComboBox(this);
+    busCombo_ = new QComboBox(connectGroup);
     busCombo_->addItem("RS485", static_cast<int>(BusType::Rs485));
     busCombo_->addItem("CAN", static_cast<int>(BusType::Can));
     busCombo_->addItem("EtherCAT (规划中)", static_cast<int>(BusType::Ethercat));
     busCombo_->setItemData(2, 0, Qt::UserRole - 1);
 
-    simulationModeCheck_ = new QCheckBox("仿真模式", this);
+    simulationModeCheck_ = new QCheckBox("仿真模式", connectGroup);
     simulationModeCheck_->setChecked(true);
 
-    nodeIdSpin_ = new QSpinBox(this);
+    nodeIdSpin_ = new QSpinBox(connectGroup);
     nodeIdSpin_->setRange(1, 247);
     nodeIdSpin_->setValue(1);
 
-    connectButton_ = new QPushButton("连接会话", this);
+    connectButton_ = new QPushButton("连接会话", connectGroup);
 
     connectForm->addRow("总线类型", busCombo_);
     connectForm->addRow("节点地址", nodeIdSpin_);
     connectForm->addRow("模式", simulationModeCheck_);
     connectForm->addRow("连接", connectButton_);
 
-    auto *modbusGroup = new QGroupBox("RS485 Modbus 参数调试", this);
-    auto *modbusLayout = new QGridLayout(modbusGroup);
+    controlToolBox_ = new QToolBox(leftPane);
 
-    addressSpin_ = new QSpinBox(this);
+    auto *modbusPage = new QWidget(controlToolBox_);
+    auto *modbusLayout = new QGridLayout(modbusPage);
+
+    addressSpin_ = new QSpinBox(modbusPage);
     addressSpin_->setRange(0, 65535);
     addressSpin_->setDisplayIntegerBase(16);
     addressSpin_->setPrefix("0x");
     addressSpin_->setValue(0x2000);
 
-    quantitySpin_ = new QSpinBox(this);
+    quantitySpin_ = new QSpinBox(modbusPage);
     quantitySpin_->setRange(1, 16);
     quantitySpin_->setValue(1);
 
-    valueSpin_ = new QSpinBox(this);
+    valueSpin_ = new QSpinBox(modbusPage);
     valueSpin_->setRange(0, 65535);
     valueSpin_->setValue(1200);
 
-    readHoldingButton_ = new QPushButton("读保持寄存器(0x03)", this);
-    writeSingleButton_ = new QPushButton("写单寄存器(0x06)", this);
-    writeMultipleButton_ = new QPushButton("写多寄存器(0x10)", this);
-    rs485MonitorButton_ = new QPushButton("启动RS485监控", this);
+    readHoldingButton_ = new QPushButton("读保持寄存器(0x03)", modbusPage);
+    writeSingleButton_ = new QPushButton("写单寄存器(0x06)", modbusPage);
+    writeMultipleButton_ = new QPushButton("写多寄存器(0x10)", modbusPage);
+    rs485MonitorButton_ = new QPushButton("启动RS485监控", modbusPage);
 
-    modbusLayout->addWidget(new QLabel("地址", this), 0, 0);
+    modbusLayout->addWidget(new QLabel("地址", modbusPage), 0, 0);
     modbusLayout->addWidget(addressSpin_, 0, 1);
-    modbusLayout->addWidget(new QLabel("数量", this), 0, 2);
-    modbusLayout->addWidget(quantitySpin_, 0, 3);
-    modbusLayout->addWidget(new QLabel("值", this), 0, 4);
-    modbusLayout->addWidget(valueSpin_, 0, 5);
-    modbusLayout->addWidget(readHoldingButton_, 1, 0, 1, 2);
-    modbusLayout->addWidget(writeSingleButton_, 1, 2, 1, 2);
-    modbusLayout->addWidget(writeMultipleButton_, 1, 4, 1, 2);
-    modbusLayout->addWidget(rs485MonitorButton_, 2, 0, 1, 2);
+    modbusLayout->addWidget(new QLabel("数量", modbusPage), 1, 0);
+    modbusLayout->addWidget(quantitySpin_, 1, 1);
+    modbusLayout->addWidget(new QLabel("值", modbusPage), 2, 0);
+    modbusLayout->addWidget(valueSpin_, 2, 1);
+    modbusLayout->addWidget(readHoldingButton_, 3, 0, 1, 2);
+    modbusLayout->addWidget(writeSingleButton_, 4, 0, 1, 2);
+    modbusLayout->addWidget(writeMultipleButton_, 5, 0, 1, 2);
+    modbusLayout->addWidget(rs485MonitorButton_, 6, 0, 1, 2);
+    modbusLayout->setRowStretch(7, 1);
 
-    auto *canGroup = new QGroupBox("CANopen 调试", this);
-    auto *canLayout = new QGridLayout(canGroup);
+    auto *canPage = new QWidget(controlToolBox_);
+    auto *canLayout = new QGridLayout(canPage);
 
-    canIndexSpin_ = new QSpinBox(this);
+    canIndexSpin_ = new QSpinBox(canPage);
     canIndexSpin_->setRange(0, 65535);
     canIndexSpin_->setDisplayIntegerBase(16);
     canIndexSpin_->setPrefix("0x");
     canIndexSpin_->setValue(0x2000);
 
-    canSubIndexSpin_ = new QSpinBox(this);
+    canSubIndexSpin_ = new QSpinBox(canPage);
     canSubIndexSpin_->setRange(0, 255);
     canSubIndexSpin_->setDisplayIntegerBase(16);
     canSubIndexSpin_->setPrefix("0x");
     canSubIndexSpin_->setValue(0x00);
 
-    canValueSpin_ = new QSpinBox(this);
+    canValueSpin_ = new QSpinBox(canPage);
     canValueSpin_->setRange(0, 65535);
     canValueSpin_->setValue(1200);
 
-    canEmcySpin_ = new QSpinBox(this);
+    canEmcySpin_ = new QSpinBox(canPage);
     canEmcySpin_->setRange(0, 65535);
     canEmcySpin_->setDisplayIntegerBase(16);
     canEmcySpin_->setPrefix("0x");
     canEmcySpin_->setValue(0x2310);
 
-    canNmtButton_ = new QPushButton("NMT启动(0x01)", this);
-    canReadSdoButton_ = new QPushButton("SDO读(0x40)", this);
-    canWriteSdoButton_ = new QPushButton("SDO写(0x23)", this);
-    canRpdoButton_ = new QPushButton("RPDO写(0x20)", this);
-    canTpdoButton_ = new QPushButton("TPDO读(0x1A)", this);
-    canHeartbeatButton_ = new QPushButton("Heartbeat(0x70)", this);
-    canInjectEmcyButton_ = new QPushButton("注入EMCY(0x81)", this);
-    canReadEmcyButton_ = new QPushButton("读取EMCY(0x80)", this);
-    canMonitorButton_ = new QPushButton("启动CAN监控", this);
+    canNmtButton_ = new QPushButton("NMT启动", canPage);
+    canReadSdoButton_ = new QPushButton("SDO读", canPage);
+    canWriteSdoButton_ = new QPushButton("SDO写", canPage);
+    canRpdoButton_ = new QPushButton("RPDO写", canPage);
+    canTpdoButton_ = new QPushButton("TPDO读", canPage);
+    canHeartbeatButton_ = new QPushButton("Heartbeat", canPage);
+    canInjectEmcyButton_ = new QPushButton("注入EMCY", canPage);
+    canReadEmcyButton_ = new QPushButton("读取EMCY", canPage);
+    canMonitorButton_ = new QPushButton("启动CAN监控", canPage);
 
-    canLayout->addWidget(new QLabel("对象索引", this), 0, 0);
+    canLayout->addWidget(new QLabel("对象索引", canPage), 0, 0);
     canLayout->addWidget(canIndexSpin_, 0, 1);
-    canLayout->addWidget(new QLabel("子索引", this), 0, 2);
-    canLayout->addWidget(canSubIndexSpin_, 0, 3);
-    canLayout->addWidget(new QLabel("数值", this), 0, 4);
-    canLayout->addWidget(canValueSpin_, 0, 5);
-    canLayout->addWidget(new QLabel("EMCY", this), 0, 6);
-    canLayout->addWidget(canEmcySpin_, 0, 7);
+    canLayout->addWidget(new QLabel("子索引", canPage), 1, 0);
+    canLayout->addWidget(canSubIndexSpin_, 1, 1);
+    canLayout->addWidget(new QLabel("数值", canPage), 2, 0);
+    canLayout->addWidget(canValueSpin_, 2, 1);
+    canLayout->addWidget(new QLabel("EMCY", canPage), 3, 0);
+    canLayout->addWidget(canEmcySpin_, 3, 1);
+    canLayout->addWidget(canNmtButton_, 4, 0, 1, 2);
+    canLayout->addWidget(canReadSdoButton_, 5, 0, 1, 2);
+    canLayout->addWidget(canWriteSdoButton_, 6, 0, 1, 2);
+    canLayout->addWidget(canRpdoButton_, 7, 0, 1, 2);
+    canLayout->addWidget(canTpdoButton_, 8, 0, 1, 2);
+    canLayout->addWidget(canHeartbeatButton_, 9, 0, 1, 2);
+    canLayout->addWidget(canInjectEmcyButton_, 10, 0, 1, 2);
+    canLayout->addWidget(canReadEmcyButton_, 11, 0, 1, 2);
+    canLayout->addWidget(canMonitorButton_, 12, 0, 1, 2);
+    canLayout->setRowStretch(13, 1);
 
-    canLayout->addWidget(canNmtButton_, 1, 0, 1, 2);
-    canLayout->addWidget(canReadSdoButton_, 1, 2, 1, 2);
-    canLayout->addWidget(canWriteSdoButton_, 1, 4, 1, 2);
-    canLayout->addWidget(canRpdoButton_, 1, 6, 1, 2);
-    canLayout->addWidget(canTpdoButton_, 2, 0, 1, 2);
-    canLayout->addWidget(canHeartbeatButton_, 2, 2, 1, 2);
-    canLayout->addWidget(canInjectEmcyButton_, 2, 4, 1, 2);
-    canLayout->addWidget(canReadEmcyButton_, 2, 6, 1, 2);
-    canLayout->addWidget(canMonitorButton_, 3, 0, 1, 2);
+    auto *viewPage = new QWidget(controlToolBox_);
+    auto *viewLayout = new QVBoxLayout(viewPage);
 
-    auto *dashboardGroup = new QGroupBox("Dashboard 工作区", this);
-    auto *dashboardLayout = new QVBoxLayout(dashboardGroup);
-    auto *toolbar = new QHBoxLayout();
-
-    themeCombo_ = new QComboBox(this);
+    themeCombo_ = new QComboBox(viewPage);
     for (const QString &id : availableThemeIds()) {
         const ThemeTokens token = themeTokens(id);
         themeCombo_->addItem(token.displayName, id);
     }
 
-    saveWorkspaceButton_ = new QPushButton("保存工作区", this);
-    loadWorkspaceButton_ = new QPushButton("加载工作区", this);
-    resetWorkspaceButton_ = new QPushButton("重置布局", this);
-    workspacePathLabel_ = new QLabel(QString("文件: %1").arg(QFileInfo(workspacePath_).fileName()), this);
+    saveWorkspaceButton_ = new QPushButton("保存工作区", viewPage);
+    loadWorkspaceButton_ = new QPushButton("加载工作区", viewPage);
+    resetWorkspaceButton_ = new QPushButton("重置布局", viewPage);
+    openWaveformButton_ = new QPushButton("打开波形窗口", viewPage);
+    workspacePathLabel_ = new QLabel(QString("文件: %1").arg(QFileInfo(workspacePath_).fileName()), viewPage);
 
-    toolbar->addWidget(new QLabel("主题", this));
-    toolbar->addWidget(themeCombo_);
-    toolbar->addWidget(saveWorkspaceButton_);
-    toolbar->addWidget(loadWorkspaceButton_);
-    toolbar->addWidget(resetWorkspaceButton_);
-    toolbar->addStretch();
-    toolbar->addWidget(workspacePathLabel_);
+    viewLayout->addWidget(new QLabel("主题", viewPage));
+    viewLayout->addWidget(themeCombo_);
+    viewLayout->addWidget(saveWorkspaceButton_);
+    viewLayout->addWidget(loadWorkspaceButton_);
+    viewLayout->addWidget(resetWorkspaceButton_);
+    viewLayout->addWidget(openWaveformButton_);
+    viewLayout->addStretch();
+    viewLayout->addWidget(workspacePathLabel_);
 
-    dashboardCanvas_ = new DashboardCanvas(this);
+    controlToolBox_->addItem(modbusPage, style()->standardIcon(QStyle::SP_DriveHDIcon), "RS485参数");
+    controlToolBox_->addItem(canPage, style()->standardIcon(QStyle::SP_BrowserReload), "CANopen调试");
+    controlToolBox_->addItem(viewPage, style()->standardIcon(QStyle::SP_FileDialogDetailedView), "界面与波形");
+
+    leftLayout->addWidget(connectGroup);
+    leftLayout->addWidget(controlToolBox_, 1);
+
+    auto *rightPane = new QWidget(splitter);
+    auto *rightLayout = new QVBoxLayout(rightPane);
+    rightLayout->setContentsMargins(4, 4, 4, 4);
+    rightLayout->setSpacing(8);
+
+    dashboardCanvas_ = new DashboardCanvas(rightPane);
 
     speedGauge_ = new GaugeWidget("Speed RPM", 0, 4000, dashboardCanvas_);
     positionGauge_ = new GaugeWidget("Position Deg", 0, 360, dashboardCanvas_);
-    speedTrend_ = new TrendWidget("Speed Trend", dashboardCanvas_);
 
     auto *statusPane = new QWidget(dashboardCanvas_);
     auto *statusPaneLayout = new QVBoxLayout(statusPane);
@@ -191,22 +216,23 @@ MainWindow::MainWindow(QWidget *parent)
     statusPaneLayout->addWidget(faultBar_);
     statusPaneLayout->addStretch();
 
-    dashboardCanvas_->addPanel("speed_gauge", "速度仪表", speedGauge_, QRect(18, 18, 280, 220));
-    dashboardCanvas_->addPanel("position_gauge", "位置仪表", positionGauge_, QRect(312, 18, 280, 220));
-    dashboardCanvas_->addPanel("speed_trend", "速度趋势", speedTrend_, QRect(18, 252, 574, 220));
-    dashboardCanvas_->addPanel("status_panel", "状态组件", statusPane, QRect(606, 18, 280, 220));
+    dashboardCanvas_->addPanel("speed_gauge", "速度仪表", speedGauge_, QRect(24, 24, 380, 300));
+    dashboardCanvas_->addPanel("position_gauge", "位置仪表", positionGauge_, QRect(420, 24, 380, 300));
+    dashboardCanvas_->addPanel("status_panel", "状态组件", statusPane, QRect(816, 24, 280, 300));
 
-    dashboardLayout->addLayout(toolbar);
-    dashboardLayout->addWidget(dashboardCanvas_);
+    rightLayout->addWidget(dashboardCanvas_, 1);
 
-    layout->addWidget(phaseLabel_);
-    layout->addWidget(connectGroup);
-    layout->addWidget(modbusGroup);
-    layout->addWidget(canGroup);
-    layout->addWidget(dashboardGroup, 1);
-    layout->addWidget(statusLabel_);
-    layout->addWidget(telemetryLabel_);
-    layout->addWidget(responseLabel_);
+    splitter->addWidget(leftPane);
+    splitter->addWidget(rightPane);
+    splitter->setStretchFactor(0, 0);
+    splitter->setStretchFactor(1, 1);
+    splitter->setSizes({380, 900});
+
+    rootLayout->addWidget(phaseLabel_);
+    rootLayout->addWidget(splitter, 1);
+    rootLayout->addWidget(statusLabel_);
+    rootLayout->addWidget(telemetryLabel_);
+    rootLayout->addWidget(responseLabel_);
 
     setCentralWidget(central);
 
@@ -242,6 +268,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(saveWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onSaveWorkspaceClicked);
     connect(loadWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onLoadWorkspaceClicked);
     connect(resetWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onResetWorkspaceClicked);
+    connect(openWaveformButton_, &QPushButton::clicked, this, &MainWindow::onOpenWaveformClicked);
 
     const int themeIndex = themeCombo_->findData(currentThemeId_);
     if (themeIndex >= 0) {
@@ -548,6 +575,16 @@ void MainWindow::onResetWorkspaceClicked()
     responseLabel_->setText("最近响应: 工作区布局已重置");
 }
 
+void MainWindow::onOpenWaveformClicked()
+{
+    if (waveformWindow_ == nullptr) {
+        waveformWindow_ = new WaveformWindow(this);
+    }
+    waveformWindow_->show();
+    waveformWindow_->raise();
+    waveformWindow_->activateWindow();
+}
+
 void MainWindow::onTelemetryTick()
 {
     const TelemetrySnapshot snapshot = dataSource_.next();
@@ -559,7 +596,10 @@ void MainWindow::onTelemetryTick()
 
     speedGauge_->setValue(snapshot.speedRpm);
     positionGauge_->setValue(snapshot.positionDeg);
-    speedTrend_->appendValue(snapshot.speedRpm);
+
+    if (waveformWindow_ != nullptr) {
+        waveformWindow_->appendSample(snapshot.speedRpm, snapshot.positionDeg, snapshot.currentA);
+    }
 
     const bool connected = session_.isRunning() && session_.health() != LinkHealth::Offline;
     stateLamp_->setActive(connected);

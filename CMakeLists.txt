@@ -30,6 +30,7 @@ set(DRIVER_STUDIO_SOURCES
     src/ui/theme_manager.cpp
     src/ui/dashboard_panel.cpp
     src/ui/dashboard_canvas.cpp
+    src/ui/waveform_window.cpp
     src/ui/widgets/gauge_widget.cpp
     src/ui/widgets/trend_widget.cpp
     src/ui/widgets/state_lamp_widget.cpp

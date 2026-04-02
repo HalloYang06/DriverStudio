@@ -1,5 +1,6 @@
 ﻿#include "ui/dashboard_canvas.h"
 
+#include <QLinearGradient>
 #include <QPainter>
 
 #include "ui/dashboard_panel.h"
@@ -70,12 +71,8 @@ void DashboardCanvas::paintEvent(QPaintEvent *event)
     QWidget::paintEvent(event);
 
     QPainter painter(this);
-    painter.setPen(QPen(QColor(58, 80, 107, 70), 1));
-
-    for (int x = 0; x < width(); x += gridSize_) {
-        painter.drawLine(x, 0, x, height());
-    }
-    for (int y = 0; y < height(); y += gridSize_) {
-        painter.drawLine(0, y, width(), y);
-    }
+    QLinearGradient gradient(rect().topLeft(), rect().bottomLeft());
+    gradient.setColorAt(0.0, QColor(11, 15, 16, 210));
+    gradient.setColorAt(1.0, QColor(17, 24, 28, 185));
+    painter.fillRect(rect(), gradient);
 }

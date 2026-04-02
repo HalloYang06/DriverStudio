@@ -15,7 +15,8 @@
 class DashboardCanvas;
 class GaugeWidget;
 class StateLampWidget;
-class TrendWidget;
+class WaveformWindow;
+class QToolBox;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -47,6 +48,7 @@ private slots:
     void onSaveWorkspaceClicked();
     void onLoadWorkspaceClicked();
     void onResetWorkspaceClicked();
+    void onOpenWaveformClicked();
 
     void onTelemetryTick();
 
@@ -95,18 +97,20 @@ private:
     QPushButton *canReadEmcyButton_{nullptr};
     QPushButton *canMonitorButton_{nullptr};
 
+    QToolBox *controlToolBox_{nullptr};
     QComboBox *themeCombo_{nullptr};
     QPushButton *saveWorkspaceButton_{nullptr};
     QPushButton *loadWorkspaceButton_{nullptr};
     QPushButton *resetWorkspaceButton_{nullptr};
+    QPushButton *openWaveformButton_{nullptr};
     QLabel *workspacePathLabel_{nullptr};
     DashboardCanvas *dashboardCanvas_{nullptr};
 
     GaugeWidget *speedGauge_{nullptr};
     GaugeWidget *positionGauge_{nullptr};
-    TrendWidget *speedTrend_{nullptr};
     StateLampWidget *stateLamp_{nullptr};
     QProgressBar *faultBar_{nullptr};
+    WaveformWindow *waveformWindow_{nullptr};
 
     QString currentThemeId_{"engineering"};
     QString workspacePath_;

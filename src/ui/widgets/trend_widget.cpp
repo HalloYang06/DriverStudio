@@ -20,6 +20,12 @@ void TrendWidget::appendValue(double value)
     update();
 }
 
+void TrendWidget::clear()
+{
+    values_.clear();
+    update();
+}
+
 void TrendWidget::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
