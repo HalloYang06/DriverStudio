@@ -3,9 +3,11 @@
 #include <QByteArray>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMainWindow>
+#include <QMap>
 #include <QPlainTextEdit>
 #include <QPropertyAnimation>
 #include <QProgressBar>
@@ -65,9 +67,11 @@ private slots:
     void onOpenWaveformClicked();
     void onSendCommandClicked();
     void onClearLogClicked();
+    void onApplyChannelConfigClicked();
     void onSerialMonitorClearClicked();
     void onSerialMonitorPauseClicked();
     void onSerialMonitorFilterChanged(int index);
+    void onControlPageChanged(int index);
     void onControlCardAnimationFinished();
 
     void onTelemetryTick();
@@ -83,6 +87,9 @@ private:
     void refreshStatus(const QString &message);
     void appendLog(const QString &message, const QString &level = "INFO");
     void appendSerialFrameLog(const QString &direction, const QByteArray &payload, const QString &message = QString());
+    void appendWaveformSamples(const TelemetrySnapshot &snapshot);
+    QString channelDisplayName(int channel) const;
+    double resolveChannelValue(const TelemetrySnapshot &snapshot, const QString &source) const;
     void toggleControlPage(int pageIndex, const QString &title);
     void showControlCard(int pageIndex, const QString &title = QString());
     void hideControlCard();
@@ -140,6 +147,10 @@ private:
     StateLampWidget *stateLamp_{nullptr};
     QProgressBar *faultBar_{nullptr};
     WaveformWindow *waveformWindow_{nullptr};
+    QPushButton *applyChannelConfigButton_{nullptr};
+    QVector<QLineEdit *> channelNameEdits_{};
+    QVector<QLineEdit *> channelSourceEdits_{};
+    QVector<QDoubleSpinBox *> channelScaleSpins_{};
 
     QWidget *controlCard_{nullptr};
     QLabel *controlCardTitle_{nullptr};
@@ -173,6 +184,7 @@ private:
     int activeControlPage_{-1};
     bool serialMonitorPaused_{false};
     int serialMonitorMaxLines_{3000};
+    QMap<quint16, quint16> registerCache_{};
 
     QString currentThemeId_{"engineering"};
     QString workspacePath_;

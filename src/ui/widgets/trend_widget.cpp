@@ -26,6 +26,12 @@ void TrendWidget::clear()
     update();
 }
 
+void TrendWidget::setTitle(const QString &title)
+{
+    title_ = title;
+    update();
+}
+
 void TrendWidget::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);

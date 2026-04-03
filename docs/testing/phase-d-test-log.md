@@ -135,3 +135,28 @@ Phase D 已完成仪表盘编排、主题与工作区能力，满足可视化体
 说明：
 
 自动化环境无外设串口，手工联调脚本已提供，待接入 TEST1 硬件执行并补充现场结果。
+
+## 9. 增量测试记录（2026-04-03，监视体验修正）
+
+测试目标：
+
+1. 验证“监视”图标进入通道化波形页，不再显示 CANopen 参数配置。
+2. 验证通道名称/数据源/缩放配置可驱动波形窗口显示。
+3. 验证状态/帮助/界面设置页签切换后仍可通过同图标二次点击收起。
+
+自动化执行：
+
+- `C:/Qt/Tools/CMake_64/bin/cmake.exe --build build_phased`
+- `C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir build_phased --output-on-failure`
+
+结果：
+
+1. 构建通过（`main_window.cpp`、`waveform_window.cpp`、`trend_widget.cpp` 编译链接成功）。
+2. `1/1 Test #1: phase_d_unit_tests ... Passed`
+3. `100% tests passed, 0 tests failed out of 1`
+
+手工验证清单：
+
+1. 点击“监视”图标后进入“监视与波形”页，查看通道配置表。
+2. 修改通道名与数据源，点击“应用通道配置”后打开波形窗口，标题更新正确。
+3. 切换到“运行状态/帮助/界面设置”后，再点击对应图标可直接收起卡片。

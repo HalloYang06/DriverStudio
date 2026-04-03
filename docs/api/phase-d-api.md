@@ -123,11 +123,12 @@ Token 覆盖：
 
 1. `RS485参数`
 2. `CANopen调试`
-3. `界面与波形`
-4. `运行状态`
-5. `帮助`
+3. `监视与波形`
+4. `界面设置`
+5. `运行状态`
+6. `帮助`
 
-## 7. MainWindow 联调 UI 扩展（2026-04-03，阶段A）
+## 7. MainWindow 联调 UI 扩展（2026-04-03，阶段A/C）
 
 ### 7.1 新增控件与状态
 
@@ -151,6 +152,8 @@ Token 覆盖：
 1. 同页图标再次点击会收起卡片。
 2. 日志图标同时切换业务日志区与串口监视区。
 3. `buildConfig()` 中 RS485 波特率从 UI 下拉值读取。
+4. `监视` 图标进入通道化波形页（不再指向 CANopen 调试页）。
+5. 波形窗口支持多通道标题配置与通道源映射。
 
 ## 8. SessionService 原始帧回调（2026-04-03，阶段B）
 
@@ -189,24 +192,20 @@ Token 覆盖：
 - 缓存上限：`serialMonitorMaxLines_ = 3000`。
 - 性能策略：禁用自动换行，超长帧默认截断显示（保留前 256 字节）。
 
-## 7. MainWindow 联调 UI API（2026-04-03，阶段A）
+## 11. 通道化波形 API（2026-04-03）
 
-### 7.1 新增控件与状态
+### 11.1 MainWindow 新增方法
 
-- `QComboBox* baudRateCombo_`：RS485 波特率下拉。
-- `QPlainTextEdit* serialMonitorOutput_`：串口原始打印区。
-- `QComboBox* serialMonitorFilterCombo_`：串口监视过滤（ALL/TX/RX/ERROR）。
-- `QPushButton* serialMonitorPauseButton_`：串口监视暂停/继续。
-- `QPushButton* serialMonitorClearButton_`：清空串口监视。
-- `int activeControlPage_`：当前卡片页索引。
+- `void onApplyChannelConfigClicked()`
+- `void appendWaveformSamples(const TelemetrySnapshot& snapshot)`
+- `QString channelDisplayName(int channel) const`
+- `double resolveChannelValue(const TelemetrySnapshot& snapshot, const QString& source) const`
 
-### 7.2 新增方法
+### 11.2 WaveformWindow 扩展
 
-- `void appendSerialFrameLog(const QString& direction, const QByteArray& payload, const QString& message = QString())`
-- `void toggleControlPage(int pageIndex, const QString& title)`
+- `void appendSamples(const QVector<double>& values)`
+- `void configureChannels(const QStringList& names)`
 
-### 7.3 新增槽函数
+### 11.3 TrendWidget 扩展
 
-- `onSerialMonitorClearClicked()`
-- `onSerialMonitorPauseClicked()`
-- `onSerialMonitorFilterChanged(int index)`
+- `void setTitle(const QString& title)`

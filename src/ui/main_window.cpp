@@ -234,6 +234,47 @@ MainWindow::MainWindow(QWidget *parent)
     canLayout->addWidget(canMonitorButton_, 12, 0, 1, 2);
     canLayout->setRowStretch(13, 1);
 
+    auto *monitorPage = new QWidget(controlToolBox_);
+    auto *monitorLayout = new QVBoxLayout(monitorPage);
+    auto *monitorHint = new QLabel("通道源支持: speed / position / current / fault / 0x2000(寄存器地址)", monitorPage);
+    monitorHint->setWordWrap(true);
+    monitorLayout->addWidget(monitorHint);
+
+    auto *channelGrid = new QGridLayout();
+    channelGrid->addWidget(new QLabel("通道", monitorPage), 0, 0);
+    channelGrid->addWidget(new QLabel("名称", monitorPage), 0, 1);
+    channelGrid->addWidget(new QLabel("数据源", monitorPage), 0, 2);
+    channelGrid->addWidget(new QLabel("缩放", monitorPage), 0, 3);
+
+    const QStringList defaultNames = {"Speed", "Position", "Current", "Fault", "Reg2000", "Reg2001"};
+    const QStringList defaultSources = {"speed", "position", "current", "fault", "0x2000", "0x2001"};
+    for (int i = 0; i < defaultNames.size(); ++i) {
+        auto *nameEdit = new QLineEdit(defaultNames.at(i), monitorPage);
+        auto *sourceEdit = new QLineEdit(defaultSources.at(i), monitorPage);
+        auto *scaleSpin = new QDoubleSpinBox(monitorPage);
+        scaleSpin->setRange(-1000.0, 1000.0);
+        scaleSpin->setSingleStep(0.1);
+        scaleSpin->setValue(1.0);
+        scaleSpin->setDecimals(3);
+        channelNameEdits_.push_back(nameEdit);
+        channelSourceEdits_.push_back(sourceEdit);
+        channelScaleSpins_.push_back(scaleSpin);
+        channelGrid->addWidget(new QLabel(QString("CH%1").arg(i + 1), monitorPage), i + 1, 0);
+        channelGrid->addWidget(nameEdit, i + 1, 1);
+        channelGrid->addWidget(sourceEdit, i + 1, 2);
+        channelGrid->addWidget(scaleSpin, i + 1, 3);
+    }
+
+    auto *monitorButtonsLayout = new QHBoxLayout();
+    applyChannelConfigButton_ = new QPushButton("应用通道配置", monitorPage);
+    openWaveformButton_ = new QPushButton("打开波形窗口", monitorPage);
+    monitorButtonsLayout->addWidget(applyChannelConfigButton_);
+    monitorButtonsLayout->addWidget(openWaveformButton_);
+    monitorButtonsLayout->addStretch();
+    monitorLayout->addLayout(channelGrid);
+    monitorLayout->addLayout(monitorButtonsLayout);
+    monitorLayout->addStretch();
+
     auto *viewPage = new QWidget(controlToolBox_);
     auto *viewLayout = new QVBoxLayout(viewPage);
 
@@ -246,7 +287,6 @@ MainWindow::MainWindow(QWidget *parent)
     saveWorkspaceButton_ = new QPushButton("保存工作区", viewPage);
     loadWorkspaceButton_ = new QPushButton("加载工作区", viewPage);
     resetWorkspaceButton_ = new QPushButton("重置布局", viewPage);
-    openWaveformButton_ = new QPushButton("打开波形窗口", viewPage);
     workspacePathLabel_ = new QLabel(QString("文件: %1").arg(QFileInfo(workspacePath_).fileName()), viewPage);
 
     viewLayout->addWidget(new QLabel("主题", viewPage));
@@ -254,7 +294,6 @@ MainWindow::MainWindow(QWidget *parent)
     viewLayout->addWidget(saveWorkspaceButton_);
     viewLayout->addWidget(loadWorkspaceButton_);
     viewLayout->addWidget(resetWorkspaceButton_);
-    viewLayout->addWidget(openWaveformButton_);
     viewLayout->addStretch();
     viewLayout->addWidget(workspacePathLabel_);
 
@@ -276,9 +315,10 @@ MainWindow::MainWindow(QWidget *parent)
     helpLabel->setWordWrap(true);
     helpLabel->setText(
         "左侧图标说明:\n"
-        "端口/配置/监视/日志/运行/状态/停止/帮助\n\n"
+        "端口/配置/监视(通道波形)/日志/运行/状态/停止/帮助\n\n"
         "串口调试助手指令:\n"
         "read <addr> <count>\nwrite <addr> <value>\nwritem <addr> <v1> <v2> ...\n"
+        "通道源示例: speed / position / current / fault / 0x2000\n\n"
         "canread <index> <sub>\ncanwrite <index> <sub> <value>\ncanrpdo <value>\n"
         "cantpdo | heartbeat | emcy <code> | emcyread | nmt <state>");
     helpLayout->addWidget(helpLabel);
@@ -286,7 +326,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     controlToolBox_->addItem(modbusPage, style()->standardIcon(QStyle::SP_DriveHDIcon), "RS485参数");
     controlToolBox_->addItem(canPage, style()->standardIcon(QStyle::SP_BrowserReload), "CANopen调试");
-    controlToolBox_->addItem(viewPage, style()->standardIcon(QStyle::SP_FileDialogDetailedView), "界面与波形");
+    controlToolBox_->addItem(monitorPage, style()->standardIcon(QStyle::SP_ComputerIcon), "监视与波形");
+    controlToolBox_->addItem(viewPage, style()->standardIcon(QStyle::SP_FileDialogDetailedView), "界面设置");
     controlToolBox_->addItem(statusPage, style()->standardIcon(QStyle::SP_DialogApplyButton), "运行状态");
     controlToolBox_->addItem(helpPage, style()->standardIcon(QStyle::SP_MessageBoxInformation), "帮助");
 
@@ -434,12 +475,14 @@ MainWindow::MainWindow(QWidget *parent)
     connect(saveWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onSaveWorkspaceClicked);
     connect(loadWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onLoadWorkspaceClicked);
     connect(resetWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onResetWorkspaceClicked);
+    connect(applyChannelConfigButton_, &QPushButton::clicked, this, &MainWindow::onApplyChannelConfigClicked);
     connect(openWaveformButton_, &QPushButton::clicked, this, &MainWindow::onOpenWaveformClicked);
     connect(sendCommandButton_, &QPushButton::clicked, this, &MainWindow::onSendCommandClicked);
     connect(clearLogButton_, &QPushButton::clicked, this, &MainWindow::onClearLogClicked);
     connect(serialMonitorClearButton_, &QPushButton::clicked, this, &MainWindow::onSerialMonitorClearClicked);
     connect(serialMonitorPauseButton_, &QPushButton::clicked, this, &MainWindow::onSerialMonitorPauseClicked);
     connect(serialMonitorFilterCombo_, &QComboBox::currentIndexChanged, this, &MainWindow::onSerialMonitorFilterChanged);
+    connect(controlToolBox_, &QToolBox::currentChanged, this, &MainWindow::onControlPageChanged);
     connect(commandInput_, &QLineEdit::returnPressed, this, &MainWindow::onSendCommandClicked);
 
     const int themeIndex = themeCombo_->findData(currentThemeId_);
@@ -454,6 +497,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
     appendLog("图标化卡片控制台已启用。");
     appendSerialFrameLog("INFO", {}, "串口监视区已就绪，等待 TX/RX 帧。");
+    onApplyChannelConfigClicked();
 
     if (QFileInfo::exists(workspacePath_)) {
         onLoadWorkspaceClicked();
@@ -467,12 +511,12 @@ void MainWindow::onPortClicked()
 
 void MainWindow::onConfigClicked()
 {
-    toggleControlPage(2, "配置与波形");
+    toggleControlPage(1, "参数与CANopen配置");
 }
 
 void MainWindow::onMonitorClicked()
 {
-    toggleControlPage(1, "监视与CANopen调试");
+    toggleControlPage(2, "监视与波形");
 }
 
 void MainWindow::onLogsClicked()
@@ -522,12 +566,12 @@ void MainWindow::onStatusClicked()
     }
     statusHealthValue_->setText(health);
     statusThemeValue_->setText(currentThemeId_);
-    toggleControlPage(3, "运行状态");
+    toggleControlPage(4, "运行状态");
 }
 
 void MainWindow::onHelpClicked()
 {
-    toggleControlPage(4, "帮助");
+    toggleControlPage(5, "帮助");
 }
 
 void MainWindow::onSendCommandClicked()
@@ -545,6 +589,20 @@ void MainWindow::onClearLogClicked()
 {
     logOutput_->clear();
     appendLog("日志已清空。");
+}
+
+void MainWindow::onApplyChannelConfigClicked()
+{
+    QStringList channelNames;
+    channelNames.reserve(channelNameEdits_.size());
+    for (int i = 0; i < channelNameEdits_.size(); ++i) {
+        channelNames.push_back(channelDisplayName(i));
+    }
+
+    if (waveformWindow_ != nullptr) {
+        waveformWindow_->configureChannels(channelNames);
+    }
+    appendLog("通道配置已应用。");
 }
 
 void MainWindow::onSerialMonitorClearClicked()
@@ -567,6 +625,11 @@ void MainWindow::onSerialMonitorFilterChanged(int)
 {
     const QString filter = serialMonitorFilterCombo_ != nullptr ? serialMonitorFilterCombo_->currentData().toString() : "ALL";
     appendLog(QString("串口监视过滤: %1").arg(filter));
+}
+
+void MainWindow::onControlPageChanged(int index)
+{
+    activeControlPage_ = index;
 }
 
 void MainWindow::onConnectClicked()
@@ -874,6 +937,12 @@ void MainWindow::onOpenWaveformClicked()
     if (waveformWindow_ == nullptr) {
         waveformWindow_ = new WaveformWindow(this);
     }
+    QStringList channelNames;
+    channelNames.reserve(channelNameEdits_.size());
+    for (int i = 0; i < channelNameEdits_.size(); ++i) {
+        channelNames.push_back(channelDisplayName(i));
+    }
+    waveformWindow_->configureChannels(channelNames);
     waveformWindow_->show();
     waveformWindow_->raise();
     waveformWindow_->activateWindow();
@@ -891,9 +960,7 @@ void MainWindow::onTelemetryTick()
     speedGauge_->setValue(snapshot.speedRpm);
     positionGauge_->setValue(snapshot.positionDeg);
 
-    if (waveformWindow_ != nullptr) {
-        waveformWindow_->appendSample(snapshot.speedRpm, snapshot.positionDeg, snapshot.currentA);
-    }
+    appendWaveformSamples(snapshot);
 
     const bool connected = session_.isRunning() && session_.health() != LinkHealth::Offline;
     stateLamp_->setActive(connected);
@@ -979,6 +1046,20 @@ bool MainWindow::executeCommand(const Command &command, const QString &operation
                                 .arg(wordsText)
                                 .arg(QString(response.payload.toHex(' '))));
     appendLog(QString("%1成功 words=[%2]").arg(operationName, wordsText), "RX");
+
+    if (command.commandCode == 0x03 && !response.words.isEmpty()) {
+        for (int i = 0; i < response.words.size(); ++i) {
+            const quint16 addr = static_cast<quint16>(command.index + i);
+            registerCache_[addr] = response.words.at(i);
+        }
+    } else if (command.commandCode == 0x06 && !command.words.isEmpty()) {
+        registerCache_[command.index] = command.words.first();
+    } else if (command.commandCode == 0x10 && !command.words.isEmpty()) {
+        for (int i = 0; i < command.words.size(); ++i) {
+            const quint16 addr = static_cast<quint16>(command.index + i);
+            registerCache_[addr] = command.words.at(i);
+        }
+    }
     return true;
 }
 
@@ -1065,6 +1146,58 @@ void MainWindow::appendSerialFrameLog(const QString &direction, const QByteArray
         line += QString(" | %1").arg(message);
     }
     serialMonitorOutput_->appendPlainText(line);
+}
+
+void MainWindow::appendWaveformSamples(const TelemetrySnapshot &snapshot)
+{
+    if (waveformWindow_ == nullptr) {
+        return;
+    }
+
+    QVector<double> values;
+    values.reserve(channelSourceEdits_.size());
+    for (int i = 0; i < channelSourceEdits_.size(); ++i) {
+        const QString source = channelSourceEdits_.at(i)->text().trimmed();
+        double scale = 1.0;
+        if (i < channelScaleSpins_.size() && channelScaleSpins_.at(i) != nullptr) {
+            scale = channelScaleSpins_.at(i)->value();
+        }
+        values.push_back(resolveChannelValue(snapshot, source) * scale);
+    }
+    waveformWindow_->appendSamples(values);
+}
+
+QString MainWindow::channelDisplayName(int channel) const
+{
+    if (channel < 0 || channel >= channelNameEdits_.size() || channelNameEdits_.at(channel) == nullptr) {
+        return QString("CH%1").arg(channel + 1);
+    }
+    const QString text = channelNameEdits_.at(channel)->text().trimmed();
+    return text.isEmpty() ? QString("CH%1").arg(channel + 1) : text;
+}
+
+double MainWindow::resolveChannelValue(const TelemetrySnapshot &snapshot, const QString &source) const
+{
+    const QString key = source.trimmed().toLower();
+    if (key == "speed") {
+        return snapshot.speedRpm;
+    }
+    if (key == "position" || key == "pos") {
+        return snapshot.positionDeg;
+    }
+    if (key == "current" || key == "cur") {
+        return snapshot.currentA;
+    }
+    if (key == "fault") {
+        return snapshot.faultActive ? 1.0 : 0.0;
+    }
+
+    bool ok = false;
+    const uint parsed = source.trimmed().toUInt(&ok, 0);
+    if (ok && parsed <= 0xFFFF) {
+        return static_cast<double>(registerCache_.value(static_cast<quint16>(parsed), 0));
+    }
+    return 0.0;
 }
 
 void MainWindow::toggleControlPage(int pageIndex, const QString &title)

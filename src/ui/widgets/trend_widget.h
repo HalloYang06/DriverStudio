@@ -11,6 +11,7 @@ public:
 
     void appendValue(double value);
     void clear();
+    void setTitle(const QString &title);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
