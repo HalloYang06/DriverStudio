@@ -1,7 +1,12 @@
-#include "ui/widgets/multi_channel_trend_widget.h"
+﻿#include "ui/widgets/multi_channel_trend_widget.h"
 
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QToolTip>
+#include <QWheelEvent>
+
+#include <algorithm>
 
 namespace {
 
@@ -29,23 +34,27 @@ QColor fallbackColor(int index)
 MultiChannelTrendWidget::MultiChannelTrendWidget(QWidget *parent)
     : QWidget(parent)
 {
-    setMinimumSize(320, 220);
+    setMinimumSize(640, 360);
+    setMouseTracking(true);
 }
 
 void MultiChannelTrendWidget::configureChannels(const QStringList &names, const QVector<QColor> &colors)
 {
-    names_ = names;
+    const QVector<QVector<double>> oldSamples = samples_;
+
+    names_ = names.isEmpty() ? QStringList({"CH1"}) : names;
     colors_.clear();
-    samples_.clear();
     samples_.resize(names_.size());
 
     for (int i = 0; i < names_.size(); ++i) {
         colors_.push_back(i < colors.size() ? colors.at(i) : fallbackColor(i));
+        if (i < oldSamples.size()) {
+            samples_[i] = oldSamples.at(i);
+        }
     }
 
-    hasDisplayRange_ = false;
-    displayMin_ = 0.0;
-    displayMax_ = 1.0;
+    hoverActive_ = false;
+    hoverSampleIndex_ = -1;
     update();
 }
 
@@ -55,29 +64,15 @@ void MultiChannelTrendWidget::appendSample(const QVector<double> &values)
         return;
     }
 
+    // 采用固定长度滚动窗口缓存，始终展示“原始时间序列”而不是二次压缩结果。
     for (int i = 0; i < samples_.size(); ++i) {
         const double value = i < values.size() ? values.at(i) : 0.0;
         samples_[i].push_back(value);
         if (samples_[i].size() > maxSamples_) {
             samples_[i].remove(0, samples_[i].size() - maxSamples_);
         }
-
-        if (!hasDisplayRange_) {
-            displayMin_ = value;
-            displayMax_ = value + 1.0;
-            hasDisplayRange_ = true;
-        } else if (rangeExpandOnly_) {
-            if (value < displayMin_) {
-                displayMin_ = value;
-            }
-            if (value > displayMax_) {
-                displayMax_ = value;
-            }
-            if (qFuzzyCompare(displayMin_, displayMax_)) {
-                displayMax_ = displayMin_ + 1.0;
-            }
-        }
     }
+
     update();
 }
 
@@ -86,15 +81,23 @@ void MultiChannelTrendWidget::clear()
     for (QVector<double> &series : samples_) {
         series.clear();
     }
-    hasDisplayRange_ = false;
-    displayMin_ = 0.0;
-    displayMax_ = 1.0;
+    hoverActive_ = false;
+    hoverSampleIndex_ = -1;
     update();
 }
 
-void MultiChannelTrendWidget::setRangeExpandOnly(bool enabled)
+void MultiChannelTrendWidget::setChannelColor(int channel, const QColor &color)
 {
-    rangeExpandOnly_ = enabled;
+    if (channel < 0 || channel >= colors_.size() || !color.isValid()) {
+        return;
+    }
+    colors_[channel] = color;
+    update();
+}
+
+QVector<QColor> MultiChannelTrendWidget::channelColors() const
+{
+    return colors_;
 }
 
 void MultiChannelTrendWidget::setDisplayRange(double minValue, double maxValue)
@@ -102,10 +105,170 @@ void MultiChannelTrendWidget::setDisplayRange(double minValue, double maxValue)
     if (minValue >= maxValue) {
         return;
     }
-    displayMin_ = minValue;
-    displayMax_ = maxValue;
-    hasDisplayRange_ = true;
+    hasFixedRange_ = true;
+    fixedMin_ = minValue;
+    fixedMax_ = maxValue;
     update();
+}
+
+void MultiChannelTrendWidget::clearDisplayRange()
+{
+    hasFixedRange_ = false;
+    update();
+}
+
+void MultiChannelTrendWidget::resetView()
+{
+    xZoom_ = 1.0;
+    yZoom_ = 1.0;
+    update();
+}
+
+QRectF MultiChannelTrendWidget::plotRect() const
+{
+    return rect().adjusted(58, 34, -18, -28);
+}
+
+int MultiChannelTrendWidget::latestSampleCount() const
+{
+    int count = 0;
+    for (const QVector<double> &series : samples_) {
+        count = qMax(count, series.size());
+    }
+    return count;
+}
+
+int MultiChannelTrendWidget::visibleSampleCount() const
+{
+    const int count = latestSampleCount();
+    if (count <= 0) {
+        return 0;
+    }
+
+    const int visible = qBound(32, static_cast<int>(baseVisibleSamples_ / xZoom_), maxSamples_);
+    return qBound(1, visible, count);
+}
+
+void MultiChannelTrendWidget::resolveVisibleRange(int *startIndex, int *endIndex) const
+{
+    const int count = latestSampleCount();
+    if (count <= 0) {
+        if (startIndex != nullptr) {
+            *startIndex = 0;
+        }
+        if (endIndex != nullptr) {
+            *endIndex = -1;
+        }
+        return;
+    }
+
+    const int visible = visibleSampleCount();
+    const int end = count - 1;
+    const int start = qMax(0, end - visible + 1);
+
+    if (startIndex != nullptr) {
+        *startIndex = start;
+    }
+    if (endIndex != nullptr) {
+        *endIndex = end;
+    }
+}
+
+void MultiChannelTrendWidget::resolveValueRange(int startIndex, int endIndex, double *minValue, double *maxValue) const
+{
+    if (minValue == nullptr || maxValue == nullptr) {
+        return;
+    }
+
+    if (hasFixedRange_) {
+        *minValue = fixedMin_;
+        *maxValue = fixedMax_;
+    } else {
+        bool hasValue = false;
+        double localMin = 0.0;
+        double localMax = 0.0;
+
+        for (const QVector<double> &series : samples_) {
+            if (series.isEmpty()) {
+                continue;
+            }
+            const int left = qBound(0, startIndex, series.size() - 1);
+            const int right = qBound(0, endIndex, series.size() - 1);
+            for (int i = left; i <= right; ++i) {
+                const double v = series.at(i);
+                if (!hasValue) {
+                    localMin = v;
+                    localMax = v;
+                    hasValue = true;
+                } else {
+                    localMin = qMin(localMin, v);
+                    localMax = qMax(localMax, v);
+                }
+            }
+        }
+
+        if (!hasValue) {
+            localMin = -1.0;
+            localMax = 1.0;
+        }
+        if (qFuzzyCompare(localMin, localMax)) {
+            localMax = localMin + 1.0;
+        }
+
+        *minValue = localMin;
+        *maxValue = localMax;
+    }
+
+    // yZoom_ > 1 时放大，<1 时缩小。
+    const double center = (*minValue + *maxValue) * 0.5;
+    const double halfRange = qMax(0.001, (*maxValue - *minValue) * 0.5 / yZoom_);
+    *minValue = center - halfRange;
+    *maxValue = center + halfRange;
+}
+
+bool MultiChannelTrendWidget::mapPositionToSampleIndex(const QPoint &pos, int *sampleIndex) const
+{
+    const QRectF plot = plotRect();
+    if (!plot.contains(pos)) {
+        return false;
+    }
+
+    int startIndex = 0;
+    int endIndex = -1;
+    resolveVisibleRange(&startIndex, &endIndex);
+    if (endIndex < startIndex) {
+        return false;
+    }
+
+    const int visible = endIndex - startIndex + 1;
+    if (visible <= 1) {
+        if (sampleIndex != nullptr) {
+            *sampleIndex = startIndex;
+        }
+        return true;
+    }
+
+    const double ratio = qBound(0.0, (pos.x() - plot.left()) / qMax(1.0, plot.width()), 1.0);
+    const int offset = qBound(0, static_cast<int>(qRound(ratio * (visible - 1))), visible - 1);
+    if (sampleIndex != nullptr) {
+        *sampleIndex = startIndex + offset;
+    }
+    return true;
+}
+
+QString MultiChannelTrendWidget::buildHoverText(int sampleIndex) const
+{
+    QStringList parts;
+    parts.push_back(QString("样本=%1").arg(sampleIndex));
+
+    for (int ch = 0; ch < samples_.size(); ++ch) {
+        if (sampleIndex < 0 || sampleIndex >= samples_.at(ch).size()) {
+            continue;
+        }
+        const QString name = ch < names_.size() ? names_.at(ch) : QString("CH%1").arg(ch + 1);
+        parts.push_back(QString("%1=%2").arg(name).arg(samples_.at(ch).at(sampleIndex), 0, 'f', 3));
+    }
+    return parts.join("\n");
 }
 
 void MultiChannelTrendWidget::paintEvent(QPaintEvent *)
@@ -113,53 +276,160 @@ void MultiChannelTrendWidget::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
 
-    const QRect plot = rect().adjusted(12, 12, -12, -12);
-    painter.fillRect(plot, QColor(18, 24, 28, 40));
+    const QRectF plot = plotRect();
+    painter.fillRect(plot, QColor(18, 24, 28, 46));
 
     painter.setPen(QPen(QColor("#3A506B"), 1));
-    for (int i = 0; i < 5; ++i) {
-        const int y = plot.top() + i * plot.height() / 4;
-        painter.drawLine(plot.left(), y, plot.right(), y);
+    for (int i = 0; i <= 5; ++i) {
+        const qreal y = plot.top() + i * plot.height() / 5.0;
+        painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+    }
+    for (int i = 0; i <= 8; ++i) {
+        const qreal x = plot.left() + i * plot.width() / 8.0;
+        painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
     }
 
-    double minV = displayMin_;
-    double maxV = displayMax_;
-    if (!hasDisplayRange_) {
-        minV = -1.0;
-        maxV = 1.0;
+    int startIndex = 0;
+    int endIndex = -1;
+    resolveVisibleRange(&startIndex, &endIndex);
+    if (endIndex < startIndex) {
+        painter.setPen(palette().text().color());
+        painter.drawText(plot, Qt::AlignCenter, "等待波形数据...");
+        return;
     }
 
-    if (qFuzzyCompare(minV, maxV)) {
-        maxV = minV + 1.0;
-    }
+    double minV = -1.0;
+    double maxV = 1.0;
+    resolveValueRange(startIndex, endIndex, &minV, &maxV);
 
+    const int visible = endIndex - startIndex + 1;
     for (int ch = 0; ch < samples_.size(); ++ch) {
         const QVector<double> &series = samples_.at(ch);
         if (series.isEmpty()) {
             continue;
         }
 
-        if (series.size() == 1) {
-            const double yRatio = (series.first() - minV) / (maxV - minV);
-            const QPointF p(plot.left(), plot.bottom() - yRatio * plot.height());
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(colors_.at(ch));
-            painter.drawEllipse(p, 3.0, 3.0);
-            continue;
-        }
-
         QPainterPath path;
-        for (int i = 0; i < series.size(); ++i) {
-            const double xRatio = static_cast<double>(i) / (series.size() - 1);
-            const double yRatio = (series.at(i) - minV) / (maxV - minV);
+        bool hasPoint = false;
+        for (int i = 0; i < visible; ++i) {
+            const int sampleIndex = startIndex + i;
+            if (sampleIndex < 0 || sampleIndex >= series.size()) {
+                continue;
+            }
+
+            const double xRatio = visible == 1 ? 0.0 : static_cast<double>(i) / (visible - 1);
+            const double yRatio = (series.at(sampleIndex) - minV) / (maxV - minV);
             const QPointF p(plot.left() + xRatio * plot.width(), plot.bottom() - yRatio * plot.height());
-            if (i == 0) {
+            if (!hasPoint) {
                 path.moveTo(p);
+                hasPoint = true;
             } else {
                 path.lineTo(p);
             }
         }
-        painter.setPen(QPen(colors_.at(ch), 2));
+
+        if (!hasPoint) {
+            continue;
+        }
+
+        painter.setPen(QPen(ch < colors_.size() ? colors_.at(ch) : fallbackColor(ch), 1.8));
         painter.drawPath(path);
     }
+
+    // 图例区域：显示通道颜色与名称。
+    qreal legendX = plot.left();
+    qreal legendY = 10.0;
+    for (int ch = 0; ch < names_.size(); ++ch) {
+        const QColor color = ch < colors_.size() ? colors_.at(ch) : fallbackColor(ch);
+        const QRectF colorRect(legendX, legendY, 12, 12);
+        painter.fillRect(colorRect, color);
+        painter.setPen(palette().text().color());
+        const QString label = QString(" %1").arg(names_.at(ch));
+        painter.drawText(QRectF(legendX + 14, legendY - 2, 130, 16), Qt::AlignLeft | Qt::AlignVCenter, label);
+        legendX += 120;
+        if (legendX > plot.right() - 120) {
+            legendX = plot.left();
+            legendY += 16;
+        }
+    }
+
+    painter.setPen(palette().text().color());
+    painter.drawText(QRectF(4, plot.top() - 16, 80, 14), Qt::AlignLeft | Qt::AlignVCenter, QString::number(maxV, 'f', 3));
+    painter.drawText(QRectF(4, plot.bottom() + 2, 80, 14), Qt::AlignLeft | Qt::AlignVCenter, QString::number(minV, 'f', 3));
+    painter.drawText(QRectF(plot.right() - 230, plot.bottom() + 2, 230, 14), Qt::AlignRight | Qt::AlignVCenter,
+                     QString("X缩放=%1x  Y缩放=%2x").arg(xZoom_, 0, 'f', 2).arg(yZoom_, 0, 'f', 2));
+
+    if (hoverActive_ && hoverSampleIndex_ >= startIndex && hoverSampleIndex_ <= endIndex) {
+        const int offset = hoverSampleIndex_ - startIndex;
+        const qreal x = visible == 1 ? plot.left() : plot.left() + static_cast<double>(offset) / (visible - 1) * plot.width();
+
+        painter.setPen(QPen(QColor("#FFD166"), 1, Qt::DashLine));
+        painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
+
+        for (int ch = 0; ch < samples_.size(); ++ch) {
+            if (hoverSampleIndex_ < 0 || hoverSampleIndex_ >= samples_.at(ch).size()) {
+                continue;
+            }
+            const double yRatio = (samples_.at(ch).at(hoverSampleIndex_) - minV) / (maxV - minV);
+            const QPointF p(x, plot.bottom() - yRatio * plot.height());
+            const QColor c = ch < colors_.size() ? colors_.at(ch) : fallbackColor(ch);
+            painter.setPen(QPen(c, 1));
+            painter.setBrush(c);
+            painter.drawEllipse(p, 3.2, 3.2);
+        }
+
+        const QString hoverText = buildHoverText(hoverSampleIndex_);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(12, 16, 20, 220));
+        const QRectF infoRect(plot.right() - 260, plot.top() + 8, 250, 92);
+        painter.drawRoundedRect(infoRect, 6, 6);
+        painter.setPen(QColor("#E0FBFC"));
+        painter.drawText(infoRect.adjusted(8, 6, -8, -6), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, hoverText);
+    }
+}
+
+void MultiChannelTrendWidget::mouseMoveEvent(QMouseEvent *event)
+{
+    int sampleIndex = -1;
+    if (mapPositionToSampleIndex(event->pos(), &sampleIndex)) {
+        hoverActive_ = true;
+        hoverSampleIndex_ = sampleIndex;
+        hoverPos_ = event->pos();
+        QToolTip::showText(mapToGlobal(event->pos()), buildHoverText(sampleIndex), this);
+    } else {
+        hoverActive_ = false;
+        hoverSampleIndex_ = -1;
+        QToolTip::hideText();
+    }
+    update();
+    QWidget::mouseMoveEvent(event);
+}
+
+void MultiChannelTrendWidget::leaveEvent(QEvent *event)
+{
+    Q_UNUSED(event)
+    hoverActive_ = false;
+    hoverSampleIndex_ = -1;
+    QToolTip::hideText();
+    update();
+}
+
+void MultiChannelTrendWidget::wheelEvent(QWheelEvent *event)
+{
+    const QRectF plot = plotRect();
+    if (!plot.contains(event->position())) {
+        QWidget::wheelEvent(event);
+        return;
+    }
+
+    const double factor = event->angleDelta().y() > 0 ? 1.15 : (1.0 / 1.15);
+    if (event->modifiers().testFlag(Qt::ControlModifier)) {
+        yZoom_ = qBound(0.25, yZoom_ * factor, 12.0);
+    } else {
+        xZoom_ = qBound(0.25, xZoom_ * factor, 12.0);
+    }
+
+    // 交互约定：滚轮缩放 X 轴，Ctrl+滚轮缩放 Y 轴。
+    update();
+    event->accept();
 }

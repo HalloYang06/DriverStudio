@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QColorDialog>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -90,6 +91,19 @@ QVector<QColor> channelPalette(int count)
         colors.push_back(palette.at(i % palette.size()));
     }
     return colors;
+}
+
+QString channelColorButtonStyle(const QColor &color)
+{
+    const QColor validColor = color.isValid() ? color : QColor("#00A6FB");
+    return QString("QPushButton {"
+                   "background-color:%1;"
+                   "border:1px solid #3A506B;"
+                   "border-radius:4px;"
+                   "padding:2px 6px;"
+                   "min-width:70px;"
+                   "}")
+        .arg(validColor.name(QColor::HexRgb));
 }
 
 } // namespace
@@ -295,7 +309,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto *monitorPage = new QWidget(controlToolBox_);
     auto *monitorLayout = new QVBoxLayout(monitorPage);
-    auto *monitorHint = new QLabel("通道源支持: speed / position / current / fault / 0x2000(寄存器地址)", monitorPage);
+    auto *monitorHint = new QLabel("通道源支持: speed / position / current / fault / 0x2000(寄存器地址)\n颜色可单独配置；波形窗口支持悬停读数与滚轮缩放。", monitorPage);
     monitorHint->setWordWrap(true);
     monitorLayout->addWidget(monitorHint);
 
@@ -304,18 +318,28 @@ MainWindow::MainWindow(QWidget *parent)
     channelGridLayout_->addWidget(new QLabel("名称", monitorPage), 0, 1);
     channelGridLayout_->addWidget(new QLabel("数据源", monitorPage), 0, 2);
     channelGridLayout_->addWidget(new QLabel("缩放", monitorPage), 0, 3);
+    channelGridLayout_->addWidget(new QLabel("颜色", monitorPage), 0, 4);
 
     const QStringList defaultNames = {"Speed", "Position", "Current", "Fault", "Reg2000", "Reg2001"};
     const QStringList defaultSources = {"speed", "position", "current", "fault", "0x2000", "0x2001"};
+    const QVector<QColor> defaultColors = channelPalette(maxChannelCount_);
     for (int i = 0; i < maxChannelCount_; ++i) {
         auto *rowLabel = new QLabel(QString("CH%1").arg(i + 1), monitorPage);
         auto *nameEdit = new QLineEdit(i < defaultNames.size() ? defaultNames.at(i) : QString("CH%1").arg(i + 1), monitorPage);
         auto *sourceEdit = new QLineEdit(i < defaultSources.size() ? defaultSources.at(i) : QString(), monitorPage);
         auto *scaleSpin = new QDoubleSpinBox(monitorPage);
+        auto *colorButton = new QPushButton(monitorPage);
         scaleSpin->setRange(-1000.0, 1000.0);
         scaleSpin->setSingleStep(0.1);
         scaleSpin->setValue(1.0);
         scaleSpin->setDecimals(3);
+
+        colorButton->setProperty("channelIndex", i);
+        colorButton->setVisible(i < activeChannelCount_);
+        connect(colorButton, &QPushButton::clicked, this, &MainWindow::onChannelColorClicked);
+        channelColorButtons_.push_back(colorButton);
+        setChannelColorButton(i, defaultColors.at(i));
+
         rowLabel->setVisible(i < activeChannelCount_);
         nameEdit->setVisible(i < activeChannelCount_);
         sourceEdit->setVisible(i < activeChannelCount_);
@@ -328,6 +352,7 @@ MainWindow::MainWindow(QWidget *parent)
         channelGridLayout_->addWidget(nameEdit, i + 1, 1);
         channelGridLayout_->addWidget(sourceEdit, i + 1, 2);
         channelGridLayout_->addWidget(scaleSpin, i + 1, 3);
+        channelGridLayout_->addWidget(colorButton, i + 1, 4);
     }
 
     auto *monitorButtonsLayout = new QHBoxLayout();
@@ -671,14 +696,14 @@ void MainWindow::onClearLogClicked()
 
 void MainWindow::onApplyChannelConfigClicked()
 {
-    // 将用户配置的通道名称与配色同步到波形窗口（总览 + 分通道）。
+    // 将用户配置的通道名称与配色同步到同轴叠加波形窗口。
     QStringList channelNames;
     const int count = activeChannelCount();
     channelNames.reserve(count);
     for (int i = 0; i < count; ++i) {
         channelNames.push_back(channelDisplayName(i));
     }
-    const QVector<QColor> colors = channelPalette(count);
+    const QVector<QColor> colors = selectedChannelColors();
 
     if (waveformWindow_ != nullptr) {
         waveformWindow_->configureChannels(channelNames, colors);
@@ -700,6 +725,9 @@ void MainWindow::onAddChannelClicked()
         channelNameEdits_.at(row)->setVisible(true);
         channelSourceEdits_.at(row)->setVisible(true);
         channelScaleSpins_.at(row)->setVisible(true);
+        if (row < channelColorButtons_.size()) {
+            channelColorButtons_.at(row)->setVisible(true);
+        }
     }
     ++activeChannelCount_;
     addChannelButton_->setEnabled(activeChannelCount_ < maxChannelCount_);
@@ -722,9 +750,30 @@ void MainWindow::onRemoveChannelClicked()
         channelNameEdits_.at(row)->setVisible(false);
         channelSourceEdits_.at(row)->setVisible(false);
         channelScaleSpins_.at(row)->setVisible(false);
+        if (row < channelColorButtons_.size()) {
+            channelColorButtons_.at(row)->setVisible(false);
+        }
     }
     addChannelButton_->setEnabled(activeChannelCount_ < maxChannelCount_);
     removeChannelButton_->setEnabled(activeChannelCount_ > 1);
+    onApplyChannelConfigClicked();
+}
+
+void MainWindow::onChannelColorClicked()
+{
+    auto *button = qobject_cast<QPushButton *>(sender());
+    if (button == nullptr) {
+        return;
+    }
+
+    const int index = button->property("channelIndex").toInt();
+    const QColor current = channelColor(index);
+    const QColor picked = QColorDialog::getColor(current, this, QString("选择 CH%1 波形颜色").arg(index + 1));
+    if (!picked.isValid()) {
+        return;
+    }
+
+    setChannelColorButton(index, picked);
     onApplyChannelConfigClicked();
 }
 
@@ -1073,7 +1122,7 @@ void MainWindow::onOpenWaveformClicked()
     for (int i = 0; i < count; ++i) {
         channelNames.push_back(channelDisplayName(i));
     }
-    waveformWindow_->configureChannels(channelNames, channelPalette(count));
+    waveformWindow_->configureChannels(channelNames, selectedChannelColors());
     waveformWindow_->show();
     waveformWindow_->raise();
     waveformWindow_->activateWindow();
@@ -1115,6 +1164,44 @@ void MainWindow::onTelemetryTick()
 int MainWindow::activeChannelCount() const
 {
     return qBound(1, activeChannelCount_, maxChannelCount_);
+}
+
+QVector<QColor> MainWindow::selectedChannelColors() const
+{
+    QVector<QColor> colors;
+    const int count = activeChannelCount();
+    const QVector<QColor> defaults = channelPalette(count);
+    colors.reserve(count);
+    for (int i = 0; i < count; ++i) {
+        QColor c = channelColor(i);
+        if (!c.isValid()) {
+            c = defaults.at(i);
+        }
+        colors.push_back(c);
+    }
+    return colors;
+}
+
+QColor MainWindow::channelColor(int channel) const
+{
+    if (channel < 0 || channel >= channelColorButtons_.size() || channelColorButtons_.at(channel) == nullptr) {
+        return {};
+    }
+    const QString colorHex = channelColorButtons_.at(channel)->property("colorHex").toString();
+    const QColor color(colorHex);
+    return color.isValid() ? color : QColor();
+}
+
+void MainWindow::setChannelColorButton(int channel, const QColor &color)
+{
+    if (channel < 0 || channel >= channelColorButtons_.size() || channelColorButtons_.at(channel) == nullptr || !color.isValid()) {
+        return;
+    }
+
+    auto *button = channelColorButtons_.at(channel);
+    button->setProperty("colorHex", color.name(QColor::HexRgb));
+    button->setText(color.name(QColor::HexRgb).toUpper());
+    button->setStyleSheet(channelColorButtonStyle(color));
 }
 
 void MainWindow::refreshAvailablePorts(bool keepCurrentSelection, bool appendLogEntry)

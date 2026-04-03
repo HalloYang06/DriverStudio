@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QCheckBox>
+#include <QColor>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QGridLayout>
@@ -71,6 +72,7 @@ private slots:
     void onApplyChannelConfigClicked();
     void onAddChannelClicked();
     void onRemoveChannelClicked();
+    void onChannelColorClicked();
     void onRefreshPortsClicked();
     void onSerialMonitorClearClicked();
     void onSerialMonitorPauseClicked();
@@ -96,6 +98,9 @@ private:
     double resolveChannelValue(const TelemetrySnapshot &snapshot, const QString &source) const;
     void refreshAvailablePorts(bool keepCurrentSelection = true, bool appendLogEntry = true);
     int activeChannelCount() const;
+    QVector<QColor> selectedChannelColors() const;
+    QColor channelColor(int channel) const;
+    void setChannelColorButton(int channel, const QColor &color);
     void toggleControlPage(int pageIndex, const QString &title);
     void showControlCard(int pageIndex, const QString &title = QString());
     void hideControlCard();
@@ -159,6 +164,7 @@ private:
     QPushButton *removeChannelButton_{nullptr};
     QGridLayout *channelGridLayout_{nullptr};
     QVector<QLabel *> channelRowLabels_{};
+    QVector<QPushButton *> channelColorButtons_{};
     QVector<QLineEdit *> channelNameEdits_{};
     QVector<QLineEdit *> channelSourceEdits_{};
     QVector<QDoubleSpinBox *> channelScaleSpins_{};
