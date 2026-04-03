@@ -210,3 +210,59 @@ Token 覆盖：
 ### 11.3 TrendWidget 扩展
 
 - `void setTitle(const QString& title)`
+
+## 12. 串口自动识别与通道管理 API（2026-04-03）
+
+### 12.1 MainWindow 端口管理
+
+新增接口：
+
+- `void onRefreshPortsClicked()`
+- `void refreshAvailablePorts(bool keepCurrentSelection = true, bool appendLogEntry = true)`
+
+行为说明：
+
+1. 端口枚举按系统当前设备刷新，不再固定展示 `COM1..COM20`。
+2. 刷新时默认保留用户当前输入，避免误覆盖调试配置。
+
+### 12.2 MainWindow 通道动态管理
+
+新增接口：
+
+- `void onAddChannelClicked()`
+- `void onRemoveChannelClicked()`
+- `int activeChannelCount() const`
+
+行为说明：
+
+1. 通道上限扩展为 `12`，默认激活 `6` 路。
+2. 通道增减后通过 `onApplyChannelConfigClicked()` 同步波形窗口配置。
+
+### 12.3 WaveformWindow 双视图能力
+
+扩展接口：
+
+- `void configureChannels(const QStringList& names, const QVector<QColor>& colors = {})`
+- `void setChannelRanges(const QVector<QPair<double, double>>& ranges)`
+- `void appendSamples(const QVector<double>& values)`
+
+页面结构：
+
+1. `全通道叠加`：多通道同屏颜色区分。
+2. `分通道视图`：每通道独立趋势图，支持滚动查看。
+
+### 12.4 串口错误可读化
+
+`SerialRtuTransport` 错误输出增强：
+
+- 统一格式：`<业务前缀>: [Win32 <code>] <系统错误文本>`
+- 适用点：`open/send/receive` 全链路。
+
+### 12.5 编解码错误文案修复
+
+`parseCanopenFrame(...)` 错误文案统一为 UTF-8 中文，主要包括：
+
+- 帧长度不足
+- 帧魔数错误
+- 帧校验失败
+- 帧长度与字数不一致
