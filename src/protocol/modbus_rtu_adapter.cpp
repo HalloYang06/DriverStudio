@@ -13,7 +13,8 @@ ByteBuffer ModbusRtuAdapter::buildRequest(const Command &command) const
     frame.append(static_cast<char>(command.commandCode));
 
     switch (command.commandCode) {
-    case 0x03: {
+    case 0x03:
+    case 0x04: {
         if (command.words.isEmpty() || command.words.first() == 0) {
             return {};
         }
@@ -80,6 +81,11 @@ ProtocolResponse ModbusRtuAdapter::parseResponse(const ByteBuffer &buffer) const
     response.functionCode = static_cast<quint8>(buffer.at(1));
 
     if ((response.functionCode & 0x80U) != 0U) {
+        if (buffer.size() < 5) {
+            response.errorCode = 7;
+            response.errorMessage = "异常响应长度错误";
+            return response;
+        }
         const int modbusException = static_cast<quint8>(buffer.at(2));
         const RawError mapped = mapError({modbusException, "Modbus 异常码"});
         response.errorCode = mapped.code;
@@ -88,11 +94,12 @@ ProtocolResponse ModbusRtuAdapter::parseResponse(const ByteBuffer &buffer) const
     }
 
     switch (response.functionCode) {
-    case 0x03: {
+    case 0x03:
+    case 0x04: {
         const int byteCount = static_cast<quint8>(buffer.at(2));
         if (buffer.size() != byteCount + 5 || (byteCount % 2) != 0) {
             response.errorCode = 3;
-            response.errorMessage = "读保持寄存器响应长度错误";
+            response.errorMessage = response.functionCode == 0x03 ? "读保持寄存器响应长度错误" : "读输入寄存器响应长度错误";
             return response;
         }
         for (int i = 0; i < byteCount; i += 2) {

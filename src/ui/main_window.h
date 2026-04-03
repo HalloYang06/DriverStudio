@@ -46,6 +46,7 @@ private slots:
     void onConnectClicked();
 
     void onReadHoldingClicked();
+    void onReadInputClicked();
     void onWriteSingleClicked();
     void onWriteMultipleClicked();
     void onRs485MonitorClicked();
@@ -127,6 +128,7 @@ private:
     QSpinBox *quantitySpin_{nullptr};
     QSpinBox *valueSpin_{nullptr};
     QPushButton *readHoldingButton_{nullptr};
+    QPushButton *readInputButton_{nullptr};
     QPushButton *writeSingleButton_{nullptr};
     QPushButton *writeMultipleButton_{nullptr};
     QPushButton *rs485MonitorButton_{nullptr};

@@ -89,7 +89,9 @@ class ModbusRtuAdapterTest : public QObject {
 
 private slots:
     void buildReadRequestShouldIncludeExpectedCrc();
+    void buildInputReadRequestShouldIncludeValidCrc();
     void parseReadResponseShouldDecodeWords();
+    void parseInputReadResponseShouldDecodeWords();
     void parseExceptionShouldMapError();
 };
 
@@ -105,6 +107,23 @@ void ModbusRtuAdapterTest::buildReadRequestShouldIncludeExpectedCrc()
 
     const ByteBuffer frame = adapter.buildRequest(command);
     QCOMPARE(QString(frame.toHex().toUpper()), QString("01030000000AC5CD"));
+}
+
+void ModbusRtuAdapterTest::buildInputReadRequestShouldIncludeValidCrc()
+{
+    ModbusRtuAdapter adapter;
+
+    Command command;
+    command.nodeId = 0x01;
+    command.commandCode = 0x04;
+    command.index = 0x0101;
+    command.words = {0x0002};
+
+    const ByteBuffer frame = adapter.buildRequest(command);
+    QVERIFY(!frame.isEmpty());
+    QCOMPARE(static_cast<quint8>(frame.at(0)), static_cast<quint8>(0x01));
+    QCOMPARE(static_cast<quint8>(frame.at(1)), static_cast<quint8>(0x04));
+    QVERIFY(modbusHasValidCrc(frame));
 }
 
 void ModbusRtuAdapterTest::parseReadResponseShouldDecodeWords()
@@ -126,6 +145,27 @@ void ModbusRtuAdapterTest::parseReadResponseShouldDecodeWords()
     QCOMPARE(parsed.words.size(), 2);
     QCOMPARE(parsed.words.at(0), static_cast<quint16>(10));
     QCOMPARE(parsed.words.at(1), static_cast<quint16>(0x0102));
+}
+
+void ModbusRtuAdapterTest::parseInputReadResponseShouldDecodeWords()
+{
+    ModbusRtuAdapter adapter;
+
+    ByteBuffer response;
+    response.append(static_cast<char>(0x01));
+    response.append(static_cast<char>(0x04));
+    response.append(static_cast<char>(0x04));
+    response.append(static_cast<char>(0x42));
+    response.append(static_cast<char>(0x48));
+    response.append(static_cast<char>(0x00));
+    response.append(static_cast<char>(0x00));
+    modbusAppendCrc(&response);
+
+    const ProtocolResponse parsed = adapter.parseResponse(response);
+    QVERIFY(parsed.success);
+    QCOMPARE(parsed.words.size(), 2);
+    QCOMPARE(parsed.words.at(0), static_cast<quint16>(0x4248));
+    QCOMPARE(parsed.words.at(1), static_cast<quint16>(0x0000));
 }
 
 void ModbusRtuAdapterTest::parseExceptionShouldMapError()

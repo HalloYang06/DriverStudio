@@ -27,6 +27,7 @@ private:
     bool opened_{false};
     BusSessionConfig config_{};
     QHash<quint16, quint16> holdingRegisters_{};
+    QHash<quint16, quint16> inputRegisters_{};
     QHash<quint32, quint16> canObjectDictionary_{};
     quint8 canNodeState_{0x7F};
     quint16 lastEmcyCode_{0};

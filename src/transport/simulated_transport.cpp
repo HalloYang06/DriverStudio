@@ -118,7 +118,7 @@ ByteBuffer SimulatedTransport::handleRs485Request(const ByteBuffer &request, QSt
     const quint8 nodeId = static_cast<quint8>(request.at(0));
     const quint8 functionCode = static_cast<quint8>(request.at(1));
 
-    if (functionCode == 0x03) {
+    if (functionCode == 0x03 || functionCode == 0x04) {
         const quint16 start = toWord(request, 2);
         const quint16 quantity = toWord(request, 4);
         if (quantity == 0 || quantity > 0x7D) {
@@ -130,7 +130,8 @@ ByteBuffer SimulatedTransport::handleRs485Request(const ByteBuffer &request, QSt
         response.append(static_cast<char>(functionCode));
         response.append(static_cast<char>((quantity * 2) & 0xFF));
         for (quint16 i = 0; i < quantity; ++i) {
-            const quint16 value = holdingRegisters_.value(static_cast<quint16>(start + i), 0);
+            const quint16 address = static_cast<quint16>(start + i);
+            const quint16 value = functionCode == 0x03 ? holdingRegisters_.value(address, 0) : inputRegisters_.value(address, 0);
             response.append(static_cast<char>((value >> 8) & 0xFF));
             response.append(static_cast<char>(value & 0xFF));
         }
@@ -288,10 +289,22 @@ ByteBuffer SimulatedTransport::buildExceptionFrame(quint8 nodeId, quint8 functio
 void SimulatedTransport::initRegisters()
 {
     holdingRegisters_.clear();
-    holdingRegisters_.insert(0x2000, 1200);
-    holdingRegisters_.insert(0x2001, 45);
-    holdingRegisters_.insert(0x2002, 16);
-    holdingRegisters_.insert(0x2003, 0);
+    inputRegisters_.clear();
+
+    // 03 保持寄存器：对齐 TEST1 的状态位地址。
+    holdingRegisters_.insert(0x0001, 1);
+
+    // 04 输入寄存器：对齐 TEST1 的位置/速度地址（以两个 16-bit 组成 32-bit）。
+    inputRegisters_.insert(0x0101, 0x4248); // 50.0f high word
+    inputRegisters_.insert(0x0102, 0x0000); // 50.0f low word
+    inputRegisters_.insert(0x0103, 0x41F0); // 30.0f high word
+    inputRegisters_.insert(0x0104, 0x0000); // 30.0f low word
+
+    // 06/10 写寄存器默认区间。
+    holdingRegisters_.insert(0x0201, 0);
+    holdingRegisters_.insert(0x0202, 0);
+    holdingRegisters_.insert(0x0301, 0);
+    holdingRegisters_.insert(0x0302, 0);
 }
 
 void SimulatedTransport::initCanObjects()

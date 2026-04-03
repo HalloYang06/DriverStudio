@@ -226,17 +226,19 @@ MainWindow::MainWindow(QWidget *parent)
     addressSpin_->setRange(0, 65535);
     addressSpin_->setDisplayIntegerBase(16);
     addressSpin_->setPrefix("0x");
-    addressSpin_->setValue(0x2000);
+    // TEST1 的输入寄存器从 0x0101 开始，默认地址对齐下位机。
+    addressSpin_->setValue(0x0101);
 
     quantitySpin_ = new QSpinBox(modbusPage);
     quantitySpin_->setRange(1, 16);
-    quantitySpin_->setValue(1);
+    quantitySpin_->setValue(2);
 
     valueSpin_ = new QSpinBox(modbusPage);
     valueSpin_->setRange(0, 65535);
     valueSpin_->setValue(1200);
 
     readHoldingButton_ = new QPushButton("读保持寄存器(0x03)", modbusPage);
+    readInputButton_ = new QPushButton("读输入寄存器(0x04)", modbusPage);
     writeSingleButton_ = new QPushButton("写单寄存器(0x06)", modbusPage);
     writeMultipleButton_ = new QPushButton("写多寄存器(0x10)", modbusPage);
     rs485MonitorButton_ = new QPushButton("启动RS485监控", modbusPage);
@@ -248,10 +250,11 @@ MainWindow::MainWindow(QWidget *parent)
     modbusLayout->addWidget(new QLabel("值", modbusPage), 2, 0);
     modbusLayout->addWidget(valueSpin_, 2, 1);
     modbusLayout->addWidget(readHoldingButton_, 3, 0, 1, 2);
-    modbusLayout->addWidget(writeSingleButton_, 4, 0, 1, 2);
-    modbusLayout->addWidget(writeMultipleButton_, 5, 0, 1, 2);
-    modbusLayout->addWidget(rs485MonitorButton_, 6, 0, 1, 2);
-    modbusLayout->setRowStretch(7, 1);
+    modbusLayout->addWidget(readInputButton_, 4, 0, 1, 2);
+    modbusLayout->addWidget(writeSingleButton_, 5, 0, 1, 2);
+    modbusLayout->addWidget(writeMultipleButton_, 6, 0, 1, 2);
+    modbusLayout->addWidget(rs485MonitorButton_, 7, 0, 1, 2);
+    modbusLayout->setRowStretch(8, 1);
 
     auto *canPage = new QWidget(controlToolBox_);
     auto *canLayout = new QGridLayout(canPage);
@@ -413,14 +416,14 @@ MainWindow::MainWindow(QWidget *parent)
         "端口页支持自动识别串口，可点击“刷新端口”重扫。\n"
         "监视页支持新增/删除通道，并支持自定义通道名称与数据源。\n\n"
         "串口调试助手指令:\n"
-        "read <addr> <count>\nwrite <addr> <value>\nwritem <addr> <v1> <v2> ...\n"
+        "read <addr> <count> (0x03)\nreadi <addr> <count> (0x04)\nwrite <addr> <value>\nwritem <addr> <v1> <v2> ...\n"
         "通道源示例: speed / position / current / fault / 0x2000\n\n"
         "canread <index> <sub>\ncanwrite <index> <sub> <value>\ncanrpdo <value>\n"
         "cantpdo | heartbeat | emcy <code> | emcyread | nmt <state>");
     helpLayout->addWidget(helpLabel);
     helpLayout->addStretch();
 
-    controlToolBox_->addItem(modbusPage, style()->standardIcon(QStyle::SP_DriveHDIcon), "RS485参数");
+    controlToolBox_->addItem(modbusPage, style()->standardIcon(QStyle::SP_DriveHDIcon), "RS485 Modbus RTU");
     controlToolBox_->addItem(canPage, style()->standardIcon(QStyle::SP_BrowserReload), "CANopen调试");
     controlToolBox_->addItem(monitorPage, style()->standardIcon(QStyle::SP_ComputerIcon), "监视与波形");
     controlToolBox_->addItem(viewPage, style()->standardIcon(QStyle::SP_FileDialogDetailedView), "界面设置");
@@ -554,6 +557,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(refreshPortsButton_, &QPushButton::clicked, this, &MainWindow::onRefreshPortsClicked);
 
     connect(readHoldingButton_, &QPushButton::clicked, this, &MainWindow::onReadHoldingClicked);
+    connect(readInputButton_, &QPushButton::clicked, this, &MainWindow::onReadInputClicked);
     connect(writeSingleButton_, &QPushButton::clicked, this, &MainWindow::onWriteSingleClicked);
     connect(writeMultipleButton_, &QPushButton::clicked, this, &MainWindow::onWriteMultipleClicked);
     connect(rs485MonitorButton_, &QPushButton::clicked, this, &MainWindow::onRs485MonitorClicked);
@@ -866,6 +870,19 @@ void MainWindow::onReadHoldingClicked()
     command.index = static_cast<quint16>(addressSpin_->value());
     command.words = {static_cast<quint16>(quantitySpin_->value())};
     executeCommand(command, "读保持寄存器");
+}
+
+void MainWindow::onReadInputClicked()
+{
+    if (!ensureRs485Connected()) {
+        return;
+    }
+
+    Command command;
+    command.commandCode = 0x04;
+    command.index = static_cast<quint16>(addressSpin_->value());
+    command.words = {static_cast<quint16>(quantitySpin_->value())};
+    executeCommand(command, "读输入寄存器");
 }
 
 void MainWindow::onWriteSingleClicked()
@@ -1323,7 +1340,7 @@ bool MainWindow::executeCommand(const Command &command, const QString &operation
                                 .arg(QString(response.payload.toHex(' '))));
     appendLog(QString("%1成功 words=[%2]").arg(operationName, wordsText), "RX");
 
-    if (command.commandCode == 0x03 && !response.words.isEmpty()) {
+    if ((command.commandCode == 0x03 || command.commandCode == 0x04) && !response.words.isEmpty()) {
         for (int i = 0; i < response.words.size(); ++i) {
             const quint16 addr = static_cast<quint16>(command.index + i);
             registerCache_[addr] = response.words.at(i);
@@ -1342,6 +1359,7 @@ bool MainWindow::executeCommand(const Command &command, const QString &operation
 void MainWindow::setModbusControlsEnabled(bool enabled)
 {
     readHoldingButton_->setEnabled(enabled);
+    readInputButton_->setEnabled(enabled);
     writeSingleButton_->setEnabled(enabled);
     writeMultipleButton_->setEnabled(enabled);
     rs485MonitorButton_->setEnabled(enabled);
@@ -1583,6 +1601,21 @@ void MainWindow::executeTextCommand(const QString &line)
         c.index = addr;
         c.words = {count};
         executeCommand(c, "CMD读寄存器");
+        return;
+    }
+
+    if (cmd == "readi" && parts.size() == 3) {
+        quint16 addr = 0;
+        quint16 count = 0;
+        if (!parseTokenU16(parts.at(1), &addr) || !parseTokenU16(parts.at(2), &count)) {
+            usage("readi <addr> <count>");
+            return;
+        }
+        Command c;
+        c.commandCode = 0x04;
+        c.index = addr;
+        c.words = {count};
+        executeCommand(c, "CMD读输入寄存器");
         return;
     }
 
