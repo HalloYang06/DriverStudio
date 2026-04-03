@@ -266,3 +266,53 @@ Token 覆盖：
 - 帧魔数错误
 - 帧校验失败
 - 帧长度与字数不一致
+
+## 13. 交互式波形 API（2026-04-03）
+
+### 13.1 WaveformWindow
+
+当前定位：
+
+- 单坐标轴多通道叠加窗口（VOFA 风格观察入口）。
+
+接口：
+
+- `void configureChannels(const QStringList& names, const QVector<QColor>& colors = {})`
+- `void appendSamples(const QVector<double>& values)`
+- `void appendSample(double speedRpm, double positionDeg, double currentA)`
+
+窗口内置控制：
+
+- `清空波形`
+- `重置缩放`
+
+### 13.2 MultiChannelTrendWidget
+
+新增交互能力：
+
+- `void setChannelColor(int channel, const QColor& color)`
+- `QVector<QColor> channelColors() const`
+- `void resetView()`
+- `void setDisplayRange(double minValue, double maxValue)`
+- `void clearDisplayRange()`
+
+交互行为：
+
+1. 鼠标悬停：显示当前样本序号和所有通道值。
+2. 滚轮缩放：默认缩放 X 轴时域窗口。
+3. `Ctrl + 滚轮`：缩放 Y 轴幅值窗口。
+4. 数据渲染采用固定长度滚动缓存，保持原始时序观察体验。
+
+### 13.3 MainWindow 通道颜色管理
+
+新增接口：
+
+- `void onChannelColorClicked()`
+- `QVector<QColor> selectedChannelColors() const`
+- `QColor channelColor(int channel) const`
+- `void setChannelColorButton(int channel, const QColor& color)`
+
+说明：
+
+1. 监视配置表新增“颜色”列，按通道独立配置。
+2. 颜色配置通过 `onApplyChannelConfigClicked()` 同步到波形窗口。
