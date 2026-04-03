@@ -253,3 +253,34 @@ Phase D 已完成仪表盘编排、主题与工作区能力，满足可视化体
 2. 打开波形窗口后持续移动鼠标，确认悬停信息更新流畅，无明显卡顿。
 3. 持续采样时观察横轴，确认曲线按固定窗口滚动，不随样本累计自动压缩。
 4. 仅通过滚轮改变 X 缩放，通过 `Ctrl+滚轮` 改变 Y 缩放，行为符合预期。
+
+## 13. 增量测试记录（2026-04-03，RS485对齐Modbus RTU）
+
+测试目标：
+
+1. 验证 RS485 支持 `0x03/0x04/0x06/0x10` 全链路命令。
+2. 验证 UI 按钮与命令行 `readi` 正确触发 `0x04`。
+3. 验证仿真链路 `0x04` 输入寄存器读取行为。
+
+自动化执行：
+
+- `C:/Qt/Tools/CMake_64/bin/cmake.exe --build build_phased`
+- `C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir build_phased --output-on-failure`
+
+执行结果：
+
+1. 构建通过（`modbus_rtu_adapter.cpp`、`main_window.cpp`、`simulated_transport.cpp` 编译链接成功）。
+2. `1/1 Test #1: phase_d_unit_tests ... Passed`
+3. `100% tests passed, 0 tests failed out of 1`
+
+新增自动化覆盖：
+
+1. `buildInputReadRequestShouldIncludeValidCrc`
+2. `parseInputReadResponseShouldDecodeWords`
+
+手工联调建议（TEST1）：
+
+1. `readi 0x0101 2`（读取位置 32-bit）
+2. `readi 0x0103 2`（读取速度 32-bit）
+3. `read 0x0001 1`（读取 move_done）
+4. `write 0x0201 1`（执行单寄存器写）

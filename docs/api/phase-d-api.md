@@ -318,3 +318,43 @@ Token 覆盖：
 1. 监视配置表新增“颜色”列，按通道独立配置。
 2. 颜色配置通过 `onApplyChannelConfigClicked()` 同步到波形窗口。
 3. 颜色按钮文案固定为“颜色”，仅通过按钮底色表达通道颜色。
+
+## 14. RS485 Modbus RTU 对齐扩展（2026-04-03）
+
+### 14.1 协议适配层（ModbusRtuAdapter）
+
+新增支持：
+
+- `0x04` 读输入寄存器
+
+行为：
+
+1. `buildRequest()` 支持 `0x03/0x04/0x06/0x10`。
+2. `parseResponse()` 支持 `0x03/0x04` 读取响应解析为 `words`。
+3. 异常响应增加最小长度校验，避免越界解析。
+
+### 14.2 MainWindow RS485 调试入口
+
+新增槽函数：
+
+- `void onReadInputClicked()`
+
+新增命令行指令：
+
+- `readi <addr> <count>` -> `functionCode = 0x04`
+
+默认参数调整：
+
+1. 地址默认 `0x0101`
+2. 数量默认 `2`
+
+### 14.3 仿真链路（SimulatedTransport）
+
+RS485 仿真补充：
+
+1. `handleRs485Request()` 新增 `0x04` 分支。
+2. 引入 `inputRegisters_`，与 `holdingRegisters_` 分离。
+3. 默认寄存器映射对齐 TEST1 地址区间：
+- `0x0001`（03 保持寄存器）
+- `0x0101/0x0103`（04 输入寄存器）
+- `0x0201/0x0301`（写寄存器区）
