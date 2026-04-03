@@ -227,3 +227,29 @@ Phase D 已完成仪表盘编排、主题与工作区能力，满足可视化体
 结论：
 
 波形交互能力已对齐 VOFA 的核心观察流程，满足当前联调需求。
+
+## 12. 增量测试记录（2026-04-03，交互细节修正）
+
+测试目标：
+
+1. 验证通道颜色按钮不再显示十六进制颜色代码。
+2. 验证鼠标悬停波形时卡顿明显降低。
+3. 验证横轴不再自动压缩，仅随滚轮操作变化。
+
+自动化执行：
+
+- `C:/Qt/Tools/CMake_64/bin/cmake.exe --build build_phased`
+- `C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir build_phased --output-on-failure`
+
+执行结果：
+
+1. 构建通过（`main_window.cpp`、`multi_channel_trend_widget.cpp` 编译链接成功）。
+2. `1/1 Test #1: phase_d_unit_tests ... Passed`
+3. `100% tests passed, 0 tests failed out of 1`
+
+手工验证清单：
+
+1. 在监视页查看颜色按钮，确认按钮显示“颜色”且无 `#RRGGBB` 文本。
+2. 打开波形窗口后持续移动鼠标，确认悬停信息更新流畅，无明显卡顿。
+3. 持续采样时观察横轴，确认曲线按固定窗口滚动，不随样本累计自动压缩。
+4. 仅通过滚轮改变 X 缩放，通过 `Ctrl+滚轮` 改变 Y 缩放，行为符合预期。
