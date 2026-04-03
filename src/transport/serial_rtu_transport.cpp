@@ -1,4 +1,4 @@
-#include "transport/serial_rtu_transport.h"
+ï»¿#include "transport/serial_rtu_transport.h"
 
 #include <QElapsedTimer>
 
@@ -40,6 +40,33 @@ BYTE mapStopBits(int stopBits)
 {
     return stopBits == 2 ? TWOSTOPBITS : ONESTOPBIT;
 }
+
+QString win32ErrorText(DWORD code)
+{
+    if (code == 0) {
+        return "æœªçŸ¥é”™è¯¯";
+    }
+
+    LPWSTR raw = nullptr;
+    const DWORD length = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                                        nullptr,
+                                        code,
+                                        MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+                                        reinterpret_cast<LPWSTR>(&raw),
+                                        0,
+                                        nullptr);
+
+    QString message = length > 0 && raw != nullptr ? QString::fromWCharArray(raw, static_cast<int>(length)).trimmed() : "æœªçŸ¥é”™è¯¯";
+    if (raw != nullptr) {
+        LocalFree(raw);
+    }
+    return message;
+}
+
+QString formatWin32Error(const QString &prefix, DWORD code)
+{
+    return QString("%1: [Win32 %2] %3").arg(prefix).arg(code).arg(win32ErrorText(code));
+}
 #endif
 
 } // namespace
@@ -50,7 +77,7 @@ bool SerialRtuTransport::open(const BusSessionConfig &config, QString *error)
 
     if (config.busType != BusType::Rs485) {
         if (error != nullptr) {
-            *error = "SerialRtuTransport ½öÖ§³Ö RS485";
+            *error = "SerialRtuTransport ä»…æ”¯æŒ RS485";
         }
         health_ = LinkHealth::Offline;
         return false;
@@ -61,7 +88,7 @@ bool SerialRtuTransport::open(const BusSessionConfig &config, QString *error)
     const QString normalizedName = normalizePortName(config.rs485.portName);
     if (normalizedName.isEmpty()) {
         if (error != nullptr) {
-            *error = "´®¿ÚºÅÎª¿Õ";
+            *error = "ä¸²å£å·ä¸ºç©º";
         }
         health_ = LinkHealth::Offline;
         return false;
@@ -76,7 +103,7 @@ bool SerialRtuTransport::open(const BusSessionConfig &config, QString *error)
                               nullptr);
     if (portHandle_ == INVALID_HANDLE_VALUE) {
         if (error != nullptr) {
-            *error = QString("´®¿Ú´ò¿ªÊ§°Ü: %1").arg(GetLastError());
+            *error = formatWin32Error("ä¸²å£æ‰“å¼€å¤±è´¥", GetLastError());
         }
         health_ = LinkHealth::Offline;
         return false;
@@ -86,12 +113,13 @@ bool SerialRtuTransport::open(const BusSessionConfig &config, QString *error)
     dcb.DCBlength = sizeof(DCB);
     if (!GetCommState(portHandle_, &dcb)) {
         if (error != nullptr) {
-            *error = QString("¶ÁÈ¡´®¿ÚÅäÖÃÊ§°Ü: %1").arg(GetLastError());
+            *error = formatWin32Error("è¯»å–ä¸²å£é…ç½®å¤±è´¥", GetLastError());
         }
         close();
         return false;
     }
 
+    // ä½¿ç”¨ UI é…ç½®è¦†ç›–ä¸²å£å‚æ•°ï¼Œç¡®ä¿ä¸Šä½æœºä¸ä¸‹ä½æœºå‚æ•°ä¸€è‡´ã€‚
     dcb.BaudRate = static_cast<DWORD>(config.rs485.baudRate);
     dcb.ByteSize = static_cast<BYTE>(config.rs485.dataBits);
     dcb.Parity = mapParity(config.rs485.parity);
@@ -101,7 +129,7 @@ bool SerialRtuTransport::open(const BusSessionConfig &config, QString *error)
 
     if (!SetCommState(portHandle_, &dcb)) {
         if (error != nullptr) {
-            *error = QString("Ğ´Èë´®¿ÚÅäÖÃÊ§°Ü: %1").arg(GetLastError());
+            *error = formatWin32Error("å†™å…¥ä¸²å£é…ç½®å¤±è´¥", GetLastError());
         }
         close();
         return false;
@@ -115,7 +143,7 @@ bool SerialRtuTransport::open(const BusSessionConfig &config, QString *error)
     timeouts.WriteTotalTimeoutConstant = 20;
     if (!SetCommTimeouts(portHandle_, &timeouts)) {
         if (error != nullptr) {
-            *error = QString("ÅäÖÃ´®¿Ú³¬Ê±Ê§°Ü: %1").arg(GetLastError());
+            *error = formatWin32Error("é…ç½®ä¸²å£è¶…æ—¶å¤±è´¥", GetLastError());
         }
         close();
         return false;
@@ -126,7 +154,7 @@ bool SerialRtuTransport::open(const BusSessionConfig &config, QString *error)
     return true;
 #else
     if (error != nullptr) {
-        *error = "µ±Ç°Æ½Ì¨Î´ÊµÏÖ SerialRtuTransport";
+        *error = "å½“å‰å¹³å°æœªå®ç° SerialRtuTransport";
     }
     health_ = LinkHealth::Offline;
     return false;
@@ -149,7 +177,7 @@ bool SerialRtuTransport::send(const ByteBuffer &data, QString *error)
 #ifdef _WIN32
     if (portHandle_ == INVALID_HANDLE_VALUE) {
         if (error != nullptr) {
-            *error = "´®¿ÚÎ´´ò¿ª";
+            *error = "ä¸²å£æœªæ‰“å¼€";
         }
         return false;
     }
@@ -162,7 +190,7 @@ bool SerialRtuTransport::send(const ByteBuffer &data, QString *error)
     const BOOL ok = WriteFile(portHandle_, data.constData(), static_cast<DWORD>(data.size()), &written, nullptr);
     if (!ok || written != static_cast<DWORD>(data.size())) {
         if (error != nullptr) {
-            *error = QString("´®¿Ú·¢ËÍÊ§°Ü: %1").arg(GetLastError());
+            *error = formatWin32Error("ä¸²å£å‘é€å¤±è´¥", GetLastError());
         }
         health_ = LinkHealth::Degraded;
         return false;
@@ -173,7 +201,7 @@ bool SerialRtuTransport::send(const ByteBuffer &data, QString *error)
 #else
     Q_UNUSED(data)
     if (error != nullptr) {
-        *error = "µ±Ç°Æ½Ì¨Î´ÊµÏÖ SerialRtuTransport";
+        *error = "å½“å‰å¹³å°æœªå®ç° SerialRtuTransport";
     }
     return false;
 #endif
@@ -184,7 +212,7 @@ std::optional<ByteBuffer> SerialRtuTransport::receive(int timeoutMs, QString *er
 #ifdef _WIN32
     if (portHandle_ == INVALID_HANDLE_VALUE) {
         if (error != nullptr) {
-            *error = "´®¿ÚÎ´´ò¿ª";
+            *error = "ä¸²å£æœªæ‰“å¼€";
         }
         return std::nullopt;
     }
@@ -201,7 +229,7 @@ std::optional<ByteBuffer> SerialRtuTransport::receive(int timeoutMs, QString *er
         const BOOL ok = ReadFile(portHandle_, buffer, sizeof(buffer), &bytesRead, nullptr);
         if (!ok) {
             if (error != nullptr) {
-                *error = QString("´®¿Ú½ÓÊÕÊ§°Ü: %1").arg(GetLastError());
+                *error = formatWin32Error("ä¸²å£æ¥æ”¶å¤±è´¥", GetLastError());
             }
             health_ = LinkHealth::Degraded;
             return std::nullopt;
@@ -223,7 +251,7 @@ std::optional<ByteBuffer> SerialRtuTransport::receive(int timeoutMs, QString *er
 
     if (response.isEmpty()) {
         if (error != nullptr) {
-            *error = "´®¿Ú½ÓÊÕ³¬Ê±";
+            *error = "ä¸²å£æ¥æ”¶è¶…æ—¶";
         }
         health_ = LinkHealth::Degraded;
         return std::nullopt;
@@ -234,7 +262,7 @@ std::optional<ByteBuffer> SerialRtuTransport::receive(int timeoutMs, QString *er
 #else
     Q_UNUSED(timeoutMs)
     if (error != nullptr) {
-        *error = "µ±Ç°Æ½Ì¨Î´ÊµÏÖ SerialRtuTransport";
+        *error = "å½“å‰å¹³å°æœªå®ç° SerialRtuTransport";
     }
     return std::nullopt;
 #endif

@@ -1,4 +1,4 @@
-#include "core/canopen_codec.h"
+﻿#include "core/canopen_codec.h"
 
 namespace {
 
