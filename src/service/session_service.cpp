@@ -1,4 +1,6 @@
-ï»¿#include "service/session_service.h"
+#include "service/session_service.h"
+
+#include <utility>
 
 bool SessionService::start(const BusSessionConfig &config, bool simulationMode, QString *error)
 {
@@ -10,7 +12,7 @@ bool SessionService::start(const BusSessionConfig &config, bool simulationMode, 
 
     if (transport_ == nullptr || adapter_ == nullptr) {
         if (error != nullptr) {
-            *error = "æ— æ³•åˆ›å»ºé€šä¿¡æˆ–åè®®å¯¹è±¡";
+            *error = "ÎÞ·¨´´½¨Í¨ÐÅ»òÐ­Òé¶ÔÏó";
         }
         return false;
     }
@@ -38,7 +40,7 @@ bool SessionService::sendCommand(const Command &command, ProtocolResponse *respo
 {
     if (!running_ || transport_ == nullptr || adapter_ == nullptr) {
         if (error != nullptr) {
-            *error = "ä¼šè¯æœªå¯åŠ¨";
+            *error = "»á»°Î´Æô¶¯";
         }
         return false;
     }
@@ -49,17 +51,32 @@ bool SessionService::sendCommand(const Command &command, ProtocolResponse *respo
     const ByteBuffer request = adapter_->buildRequest(commandWithNode);
     if (request.isEmpty()) {
         if (error != nullptr) {
-            *error = "å‘½ä»¤æž„å»ºå¤±è´¥ï¼Œè¯·æ£€æŸ¥åŠŸèƒ½ç å’Œå‚æ•°";
+            *error = "ÃüÁî¹¹½¨Ê§°Ü£¬Çë¼ì²é¹¦ÄÜÂëºÍ²ÎÊý";
+        }
+        if (rawFrameObserver_) {
+            rawFrameObserver_("ERROR", {}, "ÃüÁî¹¹½¨Ê§°Ü");
         }
         return false;
     }
+    if (rawFrameObserver_) {
+        rawFrameObserver_("TX", request, {});
+    }
     if (!transport_->send(request, error)) {
+        if (rawFrameObserver_) {
+            rawFrameObserver_("ERROR", {}, error != nullptr ? *error : "·¢ËÍÊ§°Ü");
+        }
         return false;
     }
 
     auto buffer = transport_->receive(config_.requestTimeoutMs, error);
     if (!buffer.has_value()) {
+        if (rawFrameObserver_) {
+            rawFrameObserver_("ERROR", {}, error != nullptr ? *error : "½ÓÊÕÊ§°Ü");
+        }
         return false;
+    }
+    if (rawFrameObserver_) {
+        rawFrameObserver_("RX", *buffer, {});
     }
 
     const ProtocolResponse parsed = adapter_->parseResponse(*buffer);
@@ -67,9 +84,17 @@ bool SessionService::sendCommand(const Command &command, ProtocolResponse *respo
         *response = parsed;
     }
     if (!parsed.success && error != nullptr && error->isEmpty()) {
-        *error = parsed.errorMessage.isEmpty() ? "åè®®å“åº”å¤±è´¥" : parsed.errorMessage;
+        *error = parsed.errorMessage.isEmpty() ? "Ð­ÒéÏìÓ¦Ê§°Ü" : parsed.errorMessage;
+    }
+    if (!parsed.success && rawFrameObserver_) {
+        rawFrameObserver_("ERROR", {}, parsed.errorMessage.isEmpty() ? "Ð­ÒéÏìÓ¦Ê§°Ü" : parsed.errorMessage);
     }
     return parsed.success;
+}
+
+void SessionService::setRawFrameObserver(RawFrameObserver observer)
+{
+    rawFrameObserver_ = std::move(observer);
 }
 
 bool SessionService::isRunning() const
@@ -84,4 +109,3 @@ LinkHealth SessionService::health() const
     }
     return transport_->health();
 }
-

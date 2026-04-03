@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <functional>
 #include <memory>
 
 #include <QString>
@@ -11,10 +12,13 @@
 
 class SessionService {
 public:
+    using RawFrameObserver = std::function<void(const QString &direction, const ByteBuffer &payload, const QString &message)>;
+
     bool start(const BusSessionConfig &config, bool simulationMode, QString *error = nullptr);
     void stop();
 
     bool sendCommand(const Command &command, ProtocolResponse *response, QString *error = nullptr);
+    void setRawFrameObserver(RawFrameObserver observer);
 
     bool isRunning() const;
     LinkHealth health() const;
@@ -24,5 +28,6 @@ private:
     bool running_{false};
     std::unique_ptr<ITransport> transport_{};
     std::unique_ptr<IProtocolAdapter> adapter_{};
+    RawFrameObserver rawFrameObserver_{};
 };
 

@@ -92,3 +92,46 @@ Phase D 已完成仪表盘编排、主题与工作区能力，满足可视化体
 结论：
 
 阶段 A 的 UI 联调能力改造稳定通过回归。
+
+## 7. 增量测试记录（2026-04-03，阶段B）
+
+测试目标：
+
+1. 验证 `SerialRtuTransport` 真实串口实现可编译并可被测试程序链接。
+2. 验证 `SessionService` 原始帧回调链路未影响既有仿真闭环测试。
+
+执行命令：
+
+- `C:/Qt/Tools/CMake_64/bin/cmake.exe --build build_phased`
+- `C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir build_phased --output-on-failure`
+
+执行结果：
+
+1. 构建成功（`session_service.cpp`、`serial_rtu_transport.cpp` 通过编译链接）。
+2. `1/1 Test #1: phase_d_unit_tests ... Passed`
+3. `100% tests passed, 0 tests failed out of 1`
+
+结论：
+
+阶段 B 改造未破坏现有自动化回归。
+
+## 8. 增量测试记录（2026-04-03，阶段C）
+
+测试目标：
+
+1. 验证串口监视区过滤、暂停、清空和行数限制功能可用。
+2. 给出与 TEST1 的手工联调脚本，保证现场可复测。
+
+手工联调脚本（实链路）：
+
+1. 关闭仿真模式，选择串口（如 `COM3`）和波特率 `921600`，节点 `1`。
+2. 连接成功后发送：
+- `read 0x2000 1`
+- `write 0x2000 1200`
+- `writem 0x2000 1200 1201`
+3. 检查“串口监视区”是否出现对应 TX/RX 十六进制帧，并与“日志区”结果一致。
+4. 切换过滤器到 `TX`、`RX`、`ERROR` 验证分类显示；点击暂停与清空验证行为。
+
+说明：
+
+自动化环境无外设串口，手工联调脚本已提供，待接入 TEST1 硬件执行并补充现场结果。

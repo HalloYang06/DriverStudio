@@ -114,6 +114,13 @@ MainWindow::MainWindow(QWidget *parent)
     busCombo_->addItem("EtherCAT (规划中)", static_cast<int>(BusType::Ethercat));
     busCombo_->setItemData(2, 0, Qt::UserRole - 1);
 
+    portCombo_ = new QComboBox(connectGroup);
+    portCombo_->setEditable(true);
+    for (int i = 1; i <= 20; ++i) {
+        portCombo_->addItem(QString("COM%1").arg(i));
+    }
+    portCombo_->setCurrentText("COM3");
+
     simulationModeCheck_ = new QCheckBox("仿真模式", connectGroup);
     simulationModeCheck_->setChecked(true);
 
@@ -131,6 +138,7 @@ MainWindow::MainWindow(QWidget *parent)
     connectButton_ = new QPushButton("连接会话", connectGroup);
 
     connectForm->addRow("总线类型", busCombo_);
+    connectForm->addRow("串口", portCombo_);
     connectForm->addRow("节点地址", nodeIdSpin_);
     connectForm->addRow("波特率", baudRateCombo_);
     connectForm->addRow("模式", simulationModeCheck_);
@@ -347,6 +355,7 @@ MainWindow::MainWindow(QWidget *parent)
     serialGroupLayout->addLayout(serialToolsLayout);
     serialMonitorOutput_ = new QPlainTextEdit(serialGroup);
     serialMonitorOutput_->setReadOnly(true);
+    serialMonitorOutput_->setLineWrapMode(QPlainTextEdit::NoWrap);
     serialMonitorOutput_->setMaximumBlockCount(serialMonitorMaxLines_);
     serialGroupLayout->addWidget(serialMonitorOutput_);
     serialPanelLayout->addWidget(serialGroup);
@@ -440,6 +449,9 @@ MainWindow::MainWindow(QWidget *parent)
     applyTheme(currentThemeId_);
 
     connect(controlCardCloseButton_, &QPushButton::clicked, this, &MainWindow::hideControlCard);
+    session_.setRawFrameObserver([this](const QString &direction, const ByteBuffer &payload, const QString &message) {
+        appendSerialFrameLog(direction, payload, message);
+    });
     appendLog("图标化卡片控制台已启用。");
     appendSerialFrameLog("INFO", {}, "串口监视区已就绪，等待 TX/RX 帧。");
 
@@ -525,7 +537,6 @@ void MainWindow::onSendCommandClicked()
         return;
     }
     appendLog(QString("CMD> %1").arg(line), "TX");
-    appendSerialFrameLog("TX", {}, QString("命令文本: %1").arg(line));
     executeTextCommand(line);
     commandInput_->clear();
 }
@@ -904,7 +915,7 @@ BusSessionConfig MainWindow::buildConfig() const
     config.requestTimeoutMs = 100;
     config.retryCount = 1;
     config.autoReconnect = true;
-    config.rs485.portName = "SIM";
+    config.rs485.portName = portCombo_ != nullptr ? portCombo_->currentText().trimmed() : "COM3";
     config.rs485.baudRate = baudRateCombo_ != nullptr ? baudRateCombo_->currentData().toInt() : 921600;
     config.can.channel = "can-sim";
     config.can.bitrate = 500000;
@@ -948,7 +959,6 @@ bool MainWindow::executeCommand(const Command &command, const QString &operation
     if (!session_.sendCommand(command, &response, &error)) {
         responseLabel_->setText(QString("最近响应: %1失败 (%2)").arg(operationName, error));
         appendLog(QString("%1失败: %2").arg(operationName, error), "ERROR");
-        appendSerialFrameLog("ERROR", {}, QString("%1失败: %2").arg(operationName, error));
         return false;
     }
 
@@ -969,7 +979,6 @@ bool MainWindow::executeCommand(const Command &command, const QString &operation
                                 .arg(wordsText)
                                 .arg(QString(response.payload.toHex(' '))));
     appendLog(QString("%1成功 words=[%2]").arg(operationName, wordsText), "RX");
-    appendSerialFrameLog("RX", response.payload, operationName);
     return true;
 }
 
@@ -1027,18 +1036,27 @@ void MainWindow::appendSerialFrameLog(const QString &direction, const QByteArray
     if (serialMonitorOutput_ == nullptr) {
         return;
     }
-    if (serialMonitorPaused_) {
+    const QString level = direction.trimmed().toUpper();
+    if (serialMonitorPaused_ && level != "ERROR") {
         return;
     }
-
-    const QString level = direction.trimmed().toUpper();
     const QString selectedFilter = serialMonitorFilterCombo_ != nullptr ? serialMonitorFilterCombo_->currentData().toString() : "ALL";
     if (selectedFilter != "ALL" && selectedFilter != level) {
         return;
     }
 
     const QString ts = QDateTime::currentDateTime().toString("hh:mm:ss.zzz");
-    const QString payloadHex = payload.isEmpty() ? QString() : QString::fromLatin1(payload.toHex(' ')).toUpper();
+    QByteArray limitedPayload = payload;
+    bool payloadTruncated = false;
+    constexpr int kDisplayPayloadLimit = 256;
+    if (limitedPayload.size() > kDisplayPayloadLimit) {
+        limitedPayload = limitedPayload.left(kDisplayPayloadLimit);
+        payloadTruncated = true;
+    }
+    QString payloadHex = limitedPayload.isEmpty() ? QString() : QString::fromLatin1(limitedPayload.toHex(' ')).toUpper();
+    if (payloadTruncated) {
+        payloadHex += " ...";
+    }
     QString line = QString("[%1] [%2]").arg(ts, level);
     if (!payloadHex.isEmpty()) {
         line += QString(" %1").arg(payloadHex);

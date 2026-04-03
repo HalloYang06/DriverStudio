@@ -1,4 +1,11 @@
-﻿#pragma once
+#pragma once
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include "transport/i_transport.h"
 
@@ -12,5 +19,8 @@ public:
 
 private:
     LinkHealth health_{LinkHealth::Offline};
+    BusSessionConfig config_{};
+#ifdef _WIN32
+    HANDLE portHandle_{INVALID_HANDLE_VALUE};
+#endif
 };
-

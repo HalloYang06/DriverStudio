@@ -98,6 +98,7 @@ private:
     QLabel *responseLabel_{nullptr};
 
     QComboBox *busCombo_{nullptr};
+    QComboBox *portCombo_{nullptr};
     QComboBox *baudRateCombo_{nullptr};
     QCheckBox *simulationModeCheck_{nullptr};
     QSpinBox *nodeIdSpin_{nullptr};

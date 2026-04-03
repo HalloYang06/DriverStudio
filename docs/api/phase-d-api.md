@@ -152,6 +152,43 @@ Token 覆盖：
 2. 日志图标同时切换业务日志区与串口监视区。
 3. `buildConfig()` 中 RS485 波特率从 UI 下拉值读取。
 
+## 8. SessionService 原始帧回调（2026-04-03，阶段B）
+
+### 8.1 新增类型
+
+- `using RawFrameObserver = std::function<void(const QString& direction, const ByteBuffer& payload, const QString& message)>`
+
+### 8.2 新增接口
+
+- `void setRawFrameObserver(RawFrameObserver observer)`
+
+### 8.3 回调时机
+
+1. 发送请求帧前：`direction = "TX"`，`payload = request`。
+2. 接收响应帧后：`direction = "RX"`，`payload = response`。
+3. 发送/接收/解析失败：`direction = "ERROR"`，`message` 带错误信息。
+
+## 9. SerialRtuTransport 实链路接口说明（2026-04-03，阶段B）
+
+### 9.1 行为
+
+- `open()`：按 `BusSessionConfig.rs485` 打开并配置 Windows COM 串口。
+- `send()`：同步写入串口帧。
+- `receive(timeoutMs)`：在超时时间内读取响应帧。
+- `close()`：关闭串口句柄并清理状态。
+
+### 9.2 当前平台说明
+
+- 当前版本在 Windows 平台启用实链路实现；非 Windows 返回“未实现”。
+
+## 10. 串口监视区能力（2026-04-03，阶段C）
+
+- 过滤器：`ALL/TX/RX/ERROR`。
+- 控制：`暂停/继续`、`清空监视`。
+- 输出格式：`[时间戳] [方向] HEX | 文本说明`。
+- 缓存上限：`serialMonitorMaxLines_ = 3000`。
+- 性能策略：禁用自动换行，超长帧默认截断显示（保留前 256 字节）。
+
 ## 7. MainWindow 联调 UI API（2026-04-03，阶段A）
 
 ### 7.1 新增控件与状态
