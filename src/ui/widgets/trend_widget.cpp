@@ -9,6 +9,7 @@ TrendWidget::TrendWidget(const QString &title, QWidget *parent)
     : QWidget(parent), title_(title)
 {
     setMinimumSize(240, 150);
+    maxSamples_ = 600;
 }
 
 void TrendWidget::appendValue(double value)
@@ -17,12 +18,39 @@ void TrendWidget::appendValue(double value)
     if (values_.size() > maxSamples_) {
         values_.remove(0, values_.size() - maxSamples_);
     }
+
+    if (!hasDisplayRange_) {
+        displayMin_ = value;
+        displayMax_ = value + 1.0;
+        hasDisplayRange_ = true;
+    } else if (rangeExpandOnly_) {
+        if (value < displayMin_) {
+            displayMin_ = value;
+        }
+        if (value > displayMax_) {
+            displayMax_ = value;
+        }
+        if (qFuzzyCompare(displayMin_, displayMax_)) {
+            displayMax_ = displayMin_ + 1.0;
+        }
+    } else if (!values_.isEmpty()) {
+        const auto [minIt, maxIt] = std::minmax_element(values_.begin(), values_.end());
+        displayMin_ = *minIt;
+        displayMax_ = *maxIt;
+        hasDisplayRange_ = true;
+        if (qFuzzyCompare(displayMin_, displayMax_)) {
+            displayMax_ = displayMin_ + 1.0;
+        }
+    }
     update();
 }
 
 void TrendWidget::clear()
 {
     values_.clear();
+    hasDisplayRange_ = false;
+    displayMin_ = 0.0;
+    displayMax_ = 1.0;
     update();
 }
 
@@ -30,6 +58,31 @@ void TrendWidget::setTitle(const QString &title)
 {
     title_ = title;
     update();
+}
+
+void TrendWidget::setLineColor(const QColor &color)
+{
+    if (!color.isValid()) {
+        return;
+    }
+    lineColor_ = color;
+    update();
+}
+
+void TrendWidget::setDisplayRange(double minValue, double maxValue)
+{
+    if (minValue >= maxValue) {
+        return;
+    }
+    displayMin_ = minValue;
+    displayMax_ = maxValue;
+    hasDisplayRange_ = true;
+    update();
+}
+
+void TrendWidget::setRangeExpandOnly(bool enabled)
+{
+    rangeExpandOnly_ = enabled;
 }
 
 void TrendWidget::paintEvent(QPaintEvent *)
@@ -46,27 +99,39 @@ void TrendWidget::paintEvent(QPaintEvent *)
         painter.drawLine(plot.left(), y, plot.right(), y);
     }
 
-    if (values_.size() >= 2) {
-        auto [minIt, maxIt] = std::minmax_element(values_.begin(), values_.end());
-        double minV = *minIt;
-        double maxV = *maxIt;
-        if (qFuzzyCompare(minV, maxV)) {
-            maxV = minV + 1.0;
-        }
-
-        QPainterPath path;
-        for (int i = 0; i < values_.size(); ++i) {
-            const double xRatio = static_cast<double>(i) / (values_.size() - 1);
-            const double yRatio = (values_[i] - minV) / (maxV - minV);
-            const QPointF p(plot.left() + xRatio * plot.width(), plot.bottom() - yRatio * plot.height());
-            if (i == 0) {
-                path.moveTo(p);
-            } else {
-                path.lineTo(p);
+    if (!values_.isEmpty()) {
+        double minV = displayMin_;
+        double maxV = displayMax_;
+        if (!hasDisplayRange_) {
+            auto [minIt, maxIt] = std::minmax_element(values_.begin(), values_.end());
+            minV = *minIt;
+            maxV = *maxIt;
+            if (qFuzzyCompare(minV, maxV)) {
+                maxV = minV + 1.0;
             }
         }
-        painter.setPen(QPen(QColor("#00A896"), 2));
-        painter.drawPath(path);
+
+        if (values_.size() == 1) {
+            const double yRatio = (values_.first() - minV) / (maxV - minV);
+            const QPointF p(plot.left(), plot.bottom() - yRatio * plot.height());
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(lineColor_);
+            painter.drawEllipse(p, 3.0, 3.0);
+        } else {
+            QPainterPath path;
+            for (int i = 0; i < values_.size(); ++i) {
+                const double xRatio = static_cast<double>(i) / (values_.size() - 1);
+                const double yRatio = (values_[i] - minV) / (maxV - minV);
+                const QPointF p(plot.left() + xRatio * plot.width(), plot.bottom() - yRatio * plot.height());
+                if (i == 0) {
+                    path.moveTo(p);
+                } else {
+                    path.lineTo(p);
+                }
+            }
+            painter.setPen(QPen(lineColor_, 2));
+            painter.drawPath(path);
+        }
     }
 
     painter.setPen(palette().text().color());

@@ -4,6 +4,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QGridLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMainWindow>
@@ -68,6 +69,9 @@ private slots:
     void onSendCommandClicked();
     void onClearLogClicked();
     void onApplyChannelConfigClicked();
+    void onAddChannelClicked();
+    void onRemoveChannelClicked();
+    void onRefreshPortsClicked();
     void onSerialMonitorClearClicked();
     void onSerialMonitorPauseClicked();
     void onSerialMonitorFilterChanged(int index);
@@ -90,6 +94,8 @@ private:
     void appendWaveformSamples(const TelemetrySnapshot &snapshot);
     QString channelDisplayName(int channel) const;
     double resolveChannelValue(const TelemetrySnapshot &snapshot, const QString &source) const;
+    void refreshAvailablePorts(bool keepCurrentSelection = true, bool appendLogEntry = true);
+    int activeChannelCount() const;
     void toggleControlPage(int pageIndex, const QString &title);
     void showControlCard(int pageIndex, const QString &title = QString());
     void hideControlCard();
@@ -106,6 +112,7 @@ private:
 
     QComboBox *busCombo_{nullptr};
     QComboBox *portCombo_{nullptr};
+    QPushButton *refreshPortsButton_{nullptr};
     QComboBox *baudRateCombo_{nullptr};
     QCheckBox *simulationModeCheck_{nullptr};
     QSpinBox *nodeIdSpin_{nullptr};
@@ -148,6 +155,10 @@ private:
     QProgressBar *faultBar_{nullptr};
     WaveformWindow *waveformWindow_{nullptr};
     QPushButton *applyChannelConfigButton_{nullptr};
+    QPushButton *addChannelButton_{nullptr};
+    QPushButton *removeChannelButton_{nullptr};
+    QGridLayout *channelGridLayout_{nullptr};
+    QVector<QLabel *> channelRowLabels_{};
     QVector<QLineEdit *> channelNameEdits_{};
     QVector<QLineEdit *> channelSourceEdits_{};
     QVector<QDoubleSpinBox *> channelScaleSpins_{};
@@ -184,7 +195,11 @@ private:
     int activeControlPage_{-1};
     bool serialMonitorPaused_{false};
     int serialMonitorMaxLines_{3000};
+    int maxChannelCount_{12};
+    int activeChannelCount_{6};
     QMap<quint16, quint16> registerCache_{};
+    TelemetrySnapshot lastSnapshot_{};
+    bool hasLastSnapshot_{false};
 
     QString currentThemeId_{"engineering"};
     QString workspacePath_;

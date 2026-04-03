@@ -1,6 +1,7 @@
 ﻿#include "ui/main_window.h"
 
 #include <QApplication>
+#include <QColor>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -10,11 +11,19 @@
 #include <QHBoxLayout>
 #include <QEasingCurve>
 #include <QRegularExpression>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QStyle>
 #include <QStringList>
 #include <QToolBox>
 #include <QVBoxLayout>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include "ui/dashboard_canvas.h"
 #include "ui/theme_manager.h"
@@ -35,6 +44,52 @@ QToolButton *createIconButton(const QString &iconPath, const QString &text, QWid
     button->setMinimumSize(74, 64);
     button->setAutoRaise(true);
     return button;
+}
+
+#ifdef _WIN32
+QStringList enumerateComPorts()
+{
+    QStringList ports;
+    wchar_t target[512] = {};
+    for (int index = 1; index <= 256; ++index) {
+        const QString name = QString("COM%1").arg(index);
+        const DWORD copied = QueryDosDeviceW(reinterpret_cast<LPCWSTR>(name.utf16()), target, sizeof(target) / sizeof(wchar_t));
+        if (copied > 0) {
+            ports.push_back(name);
+        }
+    }
+    return ports;
+}
+#else
+QStringList enumerateComPorts()
+{
+    return {"COM1", "COM2", "COM3"};
+}
+#endif
+
+QVector<QColor> channelPalette(int count)
+{
+    static const QVector<QColor> palette = {
+        QColor("#00A6FB"),
+        QColor("#7AE582"),
+        QColor("#FFB30F"),
+        QColor("#F6511D"),
+        QColor("#A23B72"),
+        QColor("#3B60E4"),
+        QColor("#17C3B2"),
+        QColor("#FF7F11"),
+        QColor("#A1C181"),
+        QColor("#845EC2"),
+        QColor("#2EC4B6"),
+        QColor("#E71D36"),
+    };
+
+    QVector<QColor> colors;
+    colors.reserve(count);
+    for (int i = 0; i < count; ++i) {
+        colors.push_back(palette.at(i % palette.size()));
+    }
+    return colors;
 }
 
 } // namespace
@@ -116,10 +171,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     portCombo_ = new QComboBox(connectGroup);
     portCombo_->setEditable(true);
-    for (int i = 1; i <= 20; ++i) {
-        portCombo_->addItem(QString("COM%1").arg(i));
-    }
     portCombo_->setCurrentText("COM3");
+    refreshPortsButton_ = new QPushButton("刷新端口", connectGroup);
 
     simulationModeCheck_ = new QCheckBox("仿真模式", connectGroup);
     simulationModeCheck_->setChecked(true);
@@ -138,7 +191,13 @@ MainWindow::MainWindow(QWidget *parent)
     connectButton_ = new QPushButton("连接会话", connectGroup);
 
     connectForm->addRow("总线类型", busCombo_);
-    connectForm->addRow("串口", portCombo_);
+    auto *portRow = new QWidget(connectGroup);
+    auto *portRowLayout = new QHBoxLayout(portRow);
+    portRowLayout->setContentsMargins(0, 0, 0, 0);
+    portRowLayout->setSpacing(6);
+    portRowLayout->addWidget(portCombo_, 1);
+    portRowLayout->addWidget(refreshPortsButton_);
+    connectForm->addRow("串口", portRow);
     connectForm->addRow("节点地址", nodeIdSpin_);
     connectForm->addRow("波特率", baudRateCombo_);
     connectForm->addRow("模式", simulationModeCheck_);
@@ -240,38 +299,48 @@ MainWindow::MainWindow(QWidget *parent)
     monitorHint->setWordWrap(true);
     monitorLayout->addWidget(monitorHint);
 
-    auto *channelGrid = new QGridLayout();
-    channelGrid->addWidget(new QLabel("通道", monitorPage), 0, 0);
-    channelGrid->addWidget(new QLabel("名称", monitorPage), 0, 1);
-    channelGrid->addWidget(new QLabel("数据源", monitorPage), 0, 2);
-    channelGrid->addWidget(new QLabel("缩放", monitorPage), 0, 3);
+    channelGridLayout_ = new QGridLayout();
+    channelGridLayout_->addWidget(new QLabel("通道", monitorPage), 0, 0);
+    channelGridLayout_->addWidget(new QLabel("名称", monitorPage), 0, 1);
+    channelGridLayout_->addWidget(new QLabel("数据源", monitorPage), 0, 2);
+    channelGridLayout_->addWidget(new QLabel("缩放", monitorPage), 0, 3);
 
     const QStringList defaultNames = {"Speed", "Position", "Current", "Fault", "Reg2000", "Reg2001"};
     const QStringList defaultSources = {"speed", "position", "current", "fault", "0x2000", "0x2001"};
-    for (int i = 0; i < defaultNames.size(); ++i) {
-        auto *nameEdit = new QLineEdit(defaultNames.at(i), monitorPage);
-        auto *sourceEdit = new QLineEdit(defaultSources.at(i), monitorPage);
+    for (int i = 0; i < maxChannelCount_; ++i) {
+        auto *rowLabel = new QLabel(QString("CH%1").arg(i + 1), monitorPage);
+        auto *nameEdit = new QLineEdit(i < defaultNames.size() ? defaultNames.at(i) : QString("CH%1").arg(i + 1), monitorPage);
+        auto *sourceEdit = new QLineEdit(i < defaultSources.size() ? defaultSources.at(i) : QString(), monitorPage);
         auto *scaleSpin = new QDoubleSpinBox(monitorPage);
         scaleSpin->setRange(-1000.0, 1000.0);
         scaleSpin->setSingleStep(0.1);
         scaleSpin->setValue(1.0);
         scaleSpin->setDecimals(3);
+        rowLabel->setVisible(i < activeChannelCount_);
+        nameEdit->setVisible(i < activeChannelCount_);
+        sourceEdit->setVisible(i < activeChannelCount_);
+        scaleSpin->setVisible(i < activeChannelCount_);
+        channelRowLabels_.push_back(rowLabel);
         channelNameEdits_.push_back(nameEdit);
         channelSourceEdits_.push_back(sourceEdit);
         channelScaleSpins_.push_back(scaleSpin);
-        channelGrid->addWidget(new QLabel(QString("CH%1").arg(i + 1), monitorPage), i + 1, 0);
-        channelGrid->addWidget(nameEdit, i + 1, 1);
-        channelGrid->addWidget(sourceEdit, i + 1, 2);
-        channelGrid->addWidget(scaleSpin, i + 1, 3);
+        channelGridLayout_->addWidget(rowLabel, i + 1, 0);
+        channelGridLayout_->addWidget(nameEdit, i + 1, 1);
+        channelGridLayout_->addWidget(sourceEdit, i + 1, 2);
+        channelGridLayout_->addWidget(scaleSpin, i + 1, 3);
     }
 
     auto *monitorButtonsLayout = new QHBoxLayout();
     applyChannelConfigButton_ = new QPushButton("应用通道配置", monitorPage);
+    addChannelButton_ = new QPushButton("新增通道", monitorPage);
+    removeChannelButton_ = new QPushButton("删除通道", monitorPage);
     openWaveformButton_ = new QPushButton("打开波形窗口", monitorPage);
     monitorButtonsLayout->addWidget(applyChannelConfigButton_);
+    monitorButtonsLayout->addWidget(addChannelButton_);
+    monitorButtonsLayout->addWidget(removeChannelButton_);
     monitorButtonsLayout->addWidget(openWaveformButton_);
     monitorButtonsLayout->addStretch();
-    monitorLayout->addLayout(channelGrid);
+    monitorLayout->addLayout(channelGridLayout_);
     monitorLayout->addLayout(monitorButtonsLayout);
     monitorLayout->addStretch();
 
@@ -316,6 +385,8 @@ MainWindow::MainWindow(QWidget *parent)
     helpLabel->setText(
         "左侧图标说明:\n"
         "端口/配置/监视(通道波形)/日志/运行/状态/停止/帮助\n\n"
+        "端口页支持自动识别串口，可点击“刷新端口”重扫。\n"
+        "监视页支持新增/删除通道，并支持自定义通道名称与数据源。\n\n"
         "串口调试助手指令:\n"
         "read <addr> <count>\nwrite <addr> <value>\nwritem <addr> <v1> <v2> ...\n"
         "通道源示例: speed / position / current / fault / 0x2000\n\n"
@@ -455,6 +526,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(helpButton_, &QToolButton::clicked, this, &MainWindow::onHelpClicked);
 
     connect(connectButton_, &QPushButton::clicked, this, &MainWindow::onConnectClicked);
+    connect(refreshPortsButton_, &QPushButton::clicked, this, &MainWindow::onRefreshPortsClicked);
 
     connect(readHoldingButton_, &QPushButton::clicked, this, &MainWindow::onReadHoldingClicked);
     connect(writeSingleButton_, &QPushButton::clicked, this, &MainWindow::onWriteSingleClicked);
@@ -476,6 +548,8 @@ MainWindow::MainWindow(QWidget *parent)
     connect(loadWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onLoadWorkspaceClicked);
     connect(resetWorkspaceButton_, &QPushButton::clicked, this, &MainWindow::onResetWorkspaceClicked);
     connect(applyChannelConfigButton_, &QPushButton::clicked, this, &MainWindow::onApplyChannelConfigClicked);
+    connect(addChannelButton_, &QPushButton::clicked, this, &MainWindow::onAddChannelClicked);
+    connect(removeChannelButton_, &QPushButton::clicked, this, &MainWindow::onRemoveChannelClicked);
     connect(openWaveformButton_, &QPushButton::clicked, this, &MainWindow::onOpenWaveformClicked);
     connect(sendCommandButton_, &QPushButton::clicked, this, &MainWindow::onSendCommandClicked);
     connect(clearLogButton_, &QPushButton::clicked, this, &MainWindow::onClearLogClicked);
@@ -497,6 +571,9 @@ MainWindow::MainWindow(QWidget *parent)
     });
     appendLog("图标化卡片控制台已启用。");
     appendSerialFrameLog("INFO", {}, "串口监视区已就绪，等待 TX/RX 帧。");
+    refreshAvailablePorts(true, false);
+    addChannelButton_->setEnabled(activeChannelCount_ < maxChannelCount_);
+    removeChannelButton_->setEnabled(activeChannelCount_ > 1);
     onApplyChannelConfigClicked();
 
     if (QFileInfo::exists(workspacePath_)) {
@@ -506,6 +583,7 @@ MainWindow::MainWindow(QWidget *parent)
 
 void MainWindow::onPortClicked()
 {
+    refreshAvailablePorts(true, false);
     toggleControlPage(0, "端口与RS485参数");
 }
 
@@ -593,16 +671,66 @@ void MainWindow::onClearLogClicked()
 
 void MainWindow::onApplyChannelConfigClicked()
 {
+    // 将用户配置的通道名称与配色同步到波形窗口（总览 + 分通道）。
     QStringList channelNames;
-    channelNames.reserve(channelNameEdits_.size());
-    for (int i = 0; i < channelNameEdits_.size(); ++i) {
+    const int count = activeChannelCount();
+    channelNames.reserve(count);
+    for (int i = 0; i < count; ++i) {
         channelNames.push_back(channelDisplayName(i));
     }
+    const QVector<QColor> colors = channelPalette(count);
 
     if (waveformWindow_ != nullptr) {
-        waveformWindow_->configureChannels(channelNames);
+        waveformWindow_->configureChannels(channelNames, colors);
     }
-    appendLog("通道配置已应用。");
+    appendLog(QString("通道配置已应用，当前通道数=%1。").arg(count));
+}
+
+void MainWindow::onAddChannelClicked()
+{
+    if (activeChannelCount_ >= maxChannelCount_) {
+        appendLog(QString("通道数量已达上限（%1）。").arg(maxChannelCount_), "WARN");
+        return;
+    }
+
+    // 增量展开一行通道配置，让用户按需增加监视通道。
+    const int row = activeChannelCount_;
+    if (row < channelRowLabels_.size()) {
+        channelRowLabels_.at(row)->setVisible(true);
+        channelNameEdits_.at(row)->setVisible(true);
+        channelSourceEdits_.at(row)->setVisible(true);
+        channelScaleSpins_.at(row)->setVisible(true);
+    }
+    ++activeChannelCount_;
+    addChannelButton_->setEnabled(activeChannelCount_ < maxChannelCount_);
+    removeChannelButton_->setEnabled(activeChannelCount_ > 1);
+    onApplyChannelConfigClicked();
+}
+
+void MainWindow::onRemoveChannelClicked()
+{
+    if (activeChannelCount_ <= 1) {
+        appendLog("至少保留一个通道。", "WARN");
+        return;
+    }
+
+    // 删除时仅隐藏最后一行，避免破坏现有用户输入配置。
+    --activeChannelCount_;
+    const int row = activeChannelCount_;
+    if (row < channelRowLabels_.size()) {
+        channelRowLabels_.at(row)->setVisible(false);
+        channelNameEdits_.at(row)->setVisible(false);
+        channelSourceEdits_.at(row)->setVisible(false);
+        channelScaleSpins_.at(row)->setVisible(false);
+    }
+    addChannelButton_->setEnabled(activeChannelCount_ < maxChannelCount_);
+    removeChannelButton_->setEnabled(activeChannelCount_ > 1);
+    onApplyChannelConfigClicked();
+}
+
+void MainWindow::onRefreshPortsClicked()
+{
+    refreshAvailablePorts(true, true);
 }
 
 void MainWindow::onSerialMonitorClearClicked()
@@ -670,8 +798,10 @@ void MainWindow::onConnectClicked()
                       .arg(busTypeToString(config.busType))
                       .arg(config.nodeId)
                       .arg(modeText));
-    appendLog(QString("连接成功: bus=%1 node=%2 mode=%3")
+    appendLog(QString("连接成功: bus=%1 port=%2 baud=%3 node=%4 mode=%5")
                   .arg(busTypeToString(config.busType))
+                  .arg(config.rs485.portName)
+                  .arg(config.rs485.baudRate)
                   .arg(config.nodeId)
                   .arg(modeText));
 }
@@ -938,19 +1068,27 @@ void MainWindow::onOpenWaveformClicked()
         waveformWindow_ = new WaveformWindow(this);
     }
     QStringList channelNames;
-    channelNames.reserve(channelNameEdits_.size());
-    for (int i = 0; i < channelNameEdits_.size(); ++i) {
+    const int count = activeChannelCount();
+    channelNames.reserve(count);
+    for (int i = 0; i < count; ++i) {
         channelNames.push_back(channelDisplayName(i));
     }
-    waveformWindow_->configureChannels(channelNames);
+    waveformWindow_->configureChannels(channelNames, channelPalette(count));
     waveformWindow_->show();
     waveformWindow_->raise();
     waveformWindow_->activateWindow();
+
+    // 打开波形窗口后立即刷新一次最近样本，避免用户看到空白页。
+    if (hasLastSnapshot_) {
+        appendWaveformSamples(lastSnapshot_);
+    }
 }
 
 void MainWindow::onTelemetryTick()
 {
     const TelemetrySnapshot snapshot = dataSource_.next();
+    lastSnapshot_ = snapshot;
+    hasLastSnapshot_ = true;
     telemetryLabel_->setText(QString("Telemetry: speed=%1 rpm, position=%2 deg, current=%3 A, fault=%4")
                                  .arg(snapshot.speedRpm, 0, 'f', 1)
                                  .arg(snapshot.positionDeg, 0, 'f', 1)
@@ -974,6 +1112,46 @@ void MainWindow::onTelemetryTick()
     }
 }
 
+int MainWindow::activeChannelCount() const
+{
+    return qBound(1, activeChannelCount_, maxChannelCount_);
+}
+
+void MainWindow::refreshAvailablePorts(bool keepCurrentSelection, bool appendLogEntry)
+{
+    if (portCombo_ == nullptr) {
+        return;
+    }
+
+    const QString previous = portCombo_->currentText().trimmed();
+    const QStringList ports = enumerateComPorts();
+
+    // 刷新端口列表时屏蔽信号，避免触发无关槽函数。
+    const QSignalBlocker blocker(portCombo_);
+    portCombo_->clear();
+    for (const QString &port : ports) {
+        portCombo_->addItem(port);
+    }
+
+    if (ports.isEmpty()) {
+        portCombo_->addItem("COM3");
+        portCombo_->setCurrentText(previous.isEmpty() ? "COM3" : previous);
+    } else if (keepCurrentSelection && !previous.isEmpty()) {
+        const int idx = portCombo_->findText(previous, Qt::MatchExactly);
+        if (idx >= 0) {
+            portCombo_->setCurrentIndex(idx);
+        } else {
+            portCombo_->setEditText(previous);
+        }
+    } else {
+        portCombo_->setCurrentIndex(0);
+    }
+
+    if (appendLogEntry) {
+        appendLog(QString("端口刷新完成，检测到 %1 个可用串口。").arg(ports.size()));
+    }
+}
+
 BusSessionConfig MainWindow::buildConfig() const
 {
     BusSessionConfig config;
@@ -983,7 +1161,18 @@ BusSessionConfig MainWindow::buildConfig() const
     config.retryCount = 1;
     config.autoReconnect = true;
     config.rs485.portName = portCombo_ != nullptr ? portCombo_->currentText().trimmed() : "COM3";
-    config.rs485.baudRate = baudRateCombo_ != nullptr ? baudRateCombo_->currentData().toInt() : 921600;
+    int baud = 921600;
+    if (baudRateCombo_ != nullptr) {
+        baud = baudRateCombo_->currentData().toInt();
+        if (baud <= 0) {
+            bool ok = false;
+            const int typedValue = baudRateCombo_->currentText().toInt(&ok);
+            if (ok && typedValue > 0) {
+                baud = typedValue;
+            }
+        }
+    }
+    config.rs485.baudRate = baud;
     config.can.channel = "can-sim";
     config.can.bitrate = 500000;
     return config;
@@ -1155,8 +1344,9 @@ void MainWindow::appendWaveformSamples(const TelemetrySnapshot &snapshot)
     }
 
     QVector<double> values;
-    values.reserve(channelSourceEdits_.size());
-    for (int i = 0; i < channelSourceEdits_.size(); ++i) {
+    const int count = activeChannelCount();
+    values.reserve(count);
+    for (int i = 0; i < count; ++i) {
         const QString source = channelSourceEdits_.at(i)->text().trimmed();
         double scale = 1.0;
         if (i < channelScaleSpins_.size() && channelScaleSpins_.at(i) != nullptr) {
