@@ -54,5 +54,4 @@ private:
 
     bool hoverActive_{false};
     int hoverSampleIndex_{-1};
-    QPoint hoverPos_{};
 };

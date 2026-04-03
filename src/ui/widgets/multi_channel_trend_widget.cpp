@@ -3,7 +3,6 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
-#include <QToolTip>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -140,13 +139,12 @@ int MultiChannelTrendWidget::latestSampleCount() const
 
 int MultiChannelTrendWidget::visibleSampleCount() const
 {
-    const int count = latestSampleCount();
-    if (count <= 0) {
+    if (latestSampleCount() <= 0) {
         return 0;
     }
 
-    const int visible = qBound(32, static_cast<int>(baseVisibleSamples_ / xZoom_), maxSamples_);
-    return qBound(1, visible, count);
+    // X 轴窗口大小只由缩放参数控制，不随样本总数自动压缩。
+    return qBound(32, static_cast<int>(baseVisibleSamples_ / xZoom_), maxSamples_);
 }
 
 void MultiChannelTrendWidget::resolveVisibleRange(int *startIndex, int *endIndex) const
@@ -164,7 +162,8 @@ void MultiChannelTrendWidget::resolveVisibleRange(int *startIndex, int *endIndex
 
     const int visible = visibleSampleCount();
     const int end = count - 1;
-    const int start = qMax(0, end - visible + 1);
+    // 当样本不足一个窗口时，start 允许为负值，左侧留白，避免横轴被动压缩。
+    const int start = end - visible + 1;
 
     if (startIndex != nullptr) {
         *startIndex = start;
@@ -240,8 +239,12 @@ bool MultiChannelTrendWidget::mapPositionToSampleIndex(const QPoint &pos, int *s
         return false;
     }
 
+    const int count = latestSampleCount();
     const int visible = endIndex - startIndex + 1;
     if (visible <= 1) {
+        if (startIndex < 0 || startIndex >= count) {
+            return false;
+        }
         if (sampleIndex != nullptr) {
             *sampleIndex = startIndex;
         }
@@ -250,8 +253,12 @@ bool MultiChannelTrendWidget::mapPositionToSampleIndex(const QPoint &pos, int *s
 
     const double ratio = qBound(0.0, (pos.x() - plot.left()) / qMax(1.0, plot.width()), 1.0);
     const int offset = qBound(0, static_cast<int>(qRound(ratio * (visible - 1))), visible - 1);
+    const int resolved = startIndex + offset;
+    if (resolved < 0 || resolved >= count) {
+        return false;
+    }
     if (sampleIndex != nullptr) {
-        *sampleIndex = startIndex + offset;
+        *sampleIndex = resolved;
     }
     return true;
 }
@@ -274,7 +281,7 @@ QString MultiChannelTrendWidget::buildHoverText(int sampleIndex) const
 void MultiChannelTrendWidget::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::Antialiasing, false);
 
     const QRectF plot = plotRect();
     painter.fillRect(plot, QColor(18, 24, 28, 46));
@@ -392,25 +399,29 @@ void MultiChannelTrendWidget::mouseMoveEvent(QMouseEvent *event)
 {
     int sampleIndex = -1;
     if (mapPositionToSampleIndex(event->pos(), &sampleIndex)) {
+        if (hoverActive_ && hoverSampleIndex_ == sampleIndex) {
+            return;
+        }
         hoverActive_ = true;
         hoverSampleIndex_ = sampleIndex;
-        hoverPos_ = event->pos();
-        QToolTip::showText(mapToGlobal(event->pos()), buildHoverText(sampleIndex), this);
     } else {
+        if (!hoverActive_ && hoverSampleIndex_ < 0) {
+            return;
+        }
         hoverActive_ = false;
         hoverSampleIndex_ = -1;
-        QToolTip::hideText();
     }
     update();
-    QWidget::mouseMoveEvent(event);
 }
 
 void MultiChannelTrendWidget::leaveEvent(QEvent *event)
 {
     Q_UNUSED(event)
+    if (!hoverActive_ && hoverSampleIndex_ < 0) {
+        return;
+    }
     hoverActive_ = false;
     hoverSampleIndex_ = -1;
-    QToolTip::hideText();
     update();
 }
 

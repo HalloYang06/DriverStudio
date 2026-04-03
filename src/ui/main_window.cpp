@@ -1200,7 +1200,7 @@ void MainWindow::setChannelColorButton(int channel, const QColor &color)
 
     auto *button = channelColorButtons_.at(channel);
     button->setProperty("colorHex", color.name(QColor::HexRgb));
-    button->setText(color.name(QColor::HexRgb).toUpper());
+    button->setText("颜色");
     button->setStyleSheet(channelColorButtonStyle(color));
 }
 
