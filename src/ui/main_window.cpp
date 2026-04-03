@@ -121,10 +121,18 @@ MainWindow::MainWindow(QWidget *parent)
     nodeIdSpin_->setRange(1, 247);
     nodeIdSpin_->setValue(1);
 
+    baudRateCombo_ = new QComboBox(connectGroup);
+    const QList<int> baudRates = {115200, 230400, 460800, 921600, 1000000};
+    for (const int rate : baudRates) {
+        baudRateCombo_->addItem(QString::number(rate), rate);
+    }
+    baudRateCombo_->setCurrentText("921600");
+
     connectButton_ = new QPushButton("连接会话", connectGroup);
 
     connectForm->addRow("总线类型", busCombo_);
     connectForm->addRow("节点地址", nodeIdSpin_);
+    connectForm->addRow("波特率", baudRateCombo_);
     connectForm->addRow("模式", simulationModeCheck_);
     connectForm->addRow("连接", connectButton_);
 
@@ -318,6 +326,31 @@ MainWindow::MainWindow(QWidget *parent)
     commandLayout->addWidget(sendCommandButton_);
     commandLayout->addWidget(clearLogButton_);
 
+    serialMonitorPanel_ = new QWidget(rightPane);
+    auto *serialPanelLayout = new QVBoxLayout(serialMonitorPanel_);
+    serialPanelLayout->setContentsMargins(0, 0, 0, 0);
+    auto *serialGroup = new QGroupBox("串口监视区", serialMonitorPanel_);
+    auto *serialGroupLayout = new QVBoxLayout(serialGroup);
+    auto *serialToolsLayout = new QHBoxLayout();
+    serialMonitorFilterCombo_ = new QComboBox(serialGroup);
+    serialMonitorFilterCombo_->addItem("全部", "ALL");
+    serialMonitorFilterCombo_->addItem("TX", "TX");
+    serialMonitorFilterCombo_->addItem("RX", "RX");
+    serialMonitorFilterCombo_->addItem("ERROR", "ERROR");
+    serialMonitorPauseButton_ = new QPushButton("暂停", serialGroup);
+    serialMonitorClearButton_ = new QPushButton("清空监视", serialGroup);
+    serialToolsLayout->addWidget(new QLabel("过滤", serialGroup));
+    serialToolsLayout->addWidget(serialMonitorFilterCombo_);
+    serialToolsLayout->addStretch();
+    serialToolsLayout->addWidget(serialMonitorPauseButton_);
+    serialToolsLayout->addWidget(serialMonitorClearButton_);
+    serialGroupLayout->addLayout(serialToolsLayout);
+    serialMonitorOutput_ = new QPlainTextEdit(serialGroup);
+    serialMonitorOutput_->setReadOnly(true);
+    serialMonitorOutput_->setMaximumBlockCount(serialMonitorMaxLines_);
+    serialGroupLayout->addWidget(serialMonitorOutput_);
+    serialPanelLayout->addWidget(serialGroup);
+
     logPanel_ = new QWidget(rightPane);
     auto *logPanelLayout = new QVBoxLayout(logPanel_);
     logPanelLayout->setContentsMargins(0, 0, 0, 0);
@@ -331,6 +364,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     rightLayout->addWidget(dashboardCanvas_, 1);
     rightLayout->addWidget(commandGroup);
+    rightLayout->addWidget(serialMonitorPanel_, 1);
     rightLayout->addWidget(logPanel_, 1);
 
     splitter->addWidget(leftPane);
@@ -394,6 +428,9 @@ MainWindow::MainWindow(QWidget *parent)
     connect(openWaveformButton_, &QPushButton::clicked, this, &MainWindow::onOpenWaveformClicked);
     connect(sendCommandButton_, &QPushButton::clicked, this, &MainWindow::onSendCommandClicked);
     connect(clearLogButton_, &QPushButton::clicked, this, &MainWindow::onClearLogClicked);
+    connect(serialMonitorClearButton_, &QPushButton::clicked, this, &MainWindow::onSerialMonitorClearClicked);
+    connect(serialMonitorPauseButton_, &QPushButton::clicked, this, &MainWindow::onSerialMonitorPauseClicked);
+    connect(serialMonitorFilterCombo_, &QComboBox::currentIndexChanged, this, &MainWindow::onSerialMonitorFilterChanged);
     connect(commandInput_, &QLineEdit::returnPressed, this, &MainWindow::onSendCommandClicked);
 
     const int themeIndex = themeCombo_->findData(currentThemeId_);
@@ -404,6 +441,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(controlCardCloseButton_, &QPushButton::clicked, this, &MainWindow::hideControlCard);
     appendLog("图标化卡片控制台已启用。");
+    appendSerialFrameLog("INFO", {}, "串口监视区已就绪，等待 TX/RX 帧。");
 
     if (QFileInfo::exists(workspacePath_)) {
         onLoadWorkspaceClicked();
@@ -412,23 +450,26 @@ MainWindow::MainWindow(QWidget *parent)
 
 void MainWindow::onPortClicked()
 {
-    showControlCard(0, "端口与RS485参数");
+    toggleControlPage(0, "端口与RS485参数");
 }
 
 void MainWindow::onConfigClicked()
 {
-    showControlCard(2, "配置与波形");
+    toggleControlPage(2, "配置与波形");
 }
 
 void MainWindow::onMonitorClicked()
 {
-    showControlCard(1, "监视与CANopen调试");
+    toggleControlPage(1, "监视与CANopen调试");
 }
 
 void MainWindow::onLogsClicked()
 {
     const bool visible = !logPanel_->isVisible();
     logPanel_->setVisible(visible);
+    if (serialMonitorPanel_ != nullptr) {
+        serialMonitorPanel_->setVisible(visible);
+    }
     appendLog(visible ? "日志区已展开" : "日志区已隐藏");
 }
 
@@ -469,12 +510,12 @@ void MainWindow::onStatusClicked()
     }
     statusHealthValue_->setText(health);
     statusThemeValue_->setText(currentThemeId_);
-    showControlCard(3, "运行状态");
+    toggleControlPage(3, "运行状态");
 }
 
 void MainWindow::onHelpClicked()
 {
-    showControlCard(4, "帮助");
+    toggleControlPage(4, "帮助");
 }
 
 void MainWindow::onSendCommandClicked()
@@ -484,6 +525,7 @@ void MainWindow::onSendCommandClicked()
         return;
     }
     appendLog(QString("CMD> %1").arg(line), "TX");
+    appendSerialFrameLog("TX", {}, QString("命令文本: %1").arg(line));
     executeTextCommand(line);
     commandInput_->clear();
 }
@@ -492,6 +534,28 @@ void MainWindow::onClearLogClicked()
 {
     logOutput_->clear();
     appendLog("日志已清空。");
+}
+
+void MainWindow::onSerialMonitorClearClicked()
+{
+    if (serialMonitorOutput_ == nullptr) {
+        return;
+    }
+    serialMonitorOutput_->clear();
+    appendLog("串口监视已清空。");
+}
+
+void MainWindow::onSerialMonitorPauseClicked()
+{
+    serialMonitorPaused_ = !serialMonitorPaused_;
+    serialMonitorPauseButton_->setText(serialMonitorPaused_ ? "继续" : "暂停");
+    appendLog(serialMonitorPaused_ ? "串口监视已暂停。" : "串口监视已恢复。");
+}
+
+void MainWindow::onSerialMonitorFilterChanged(int)
+{
+    const QString filter = serialMonitorFilterCombo_ != nullptr ? serialMonitorFilterCombo_->currentData().toString() : "ALL";
+    appendLog(QString("串口监视过滤: %1").arg(filter));
 }
 
 void MainWindow::onConnectClicked()
@@ -841,7 +905,7 @@ BusSessionConfig MainWindow::buildConfig() const
     config.retryCount = 1;
     config.autoReconnect = true;
     config.rs485.portName = "SIM";
-    config.rs485.baudRate = 115200;
+    config.rs485.baudRate = baudRateCombo_ != nullptr ? baudRateCombo_->currentData().toInt() : 921600;
     config.can.channel = "can-sim";
     config.can.bitrate = 500000;
     return config;
@@ -884,6 +948,7 @@ bool MainWindow::executeCommand(const Command &command, const QString &operation
     if (!session_.sendCommand(command, &response, &error)) {
         responseLabel_->setText(QString("最近响应: %1失败 (%2)").arg(operationName, error));
         appendLog(QString("%1失败: %2").arg(operationName, error), "ERROR");
+        appendSerialFrameLog("ERROR", {}, QString("%1失败: %2").arg(operationName, error));
         return false;
     }
 
@@ -904,6 +969,7 @@ bool MainWindow::executeCommand(const Command &command, const QString &operation
                                 .arg(wordsText)
                                 .arg(QString(response.payload.toHex(' '))));
     appendLog(QString("%1成功 words=[%2]").arg(operationName, wordsText), "RX");
+    appendSerialFrameLog("RX", response.payload, operationName);
     return true;
 }
 
@@ -956,6 +1022,46 @@ void MainWindow::appendLog(const QString &message, const QString &level)
     logOutput_->appendPlainText(QString("[%1] [%2] %3").arg(ts, level, message));
 }
 
+void MainWindow::appendSerialFrameLog(const QString &direction, const QByteArray &payload, const QString &message)
+{
+    if (serialMonitorOutput_ == nullptr) {
+        return;
+    }
+    if (serialMonitorPaused_) {
+        return;
+    }
+
+    const QString level = direction.trimmed().toUpper();
+    const QString selectedFilter = serialMonitorFilterCombo_ != nullptr ? serialMonitorFilterCombo_->currentData().toString() : "ALL";
+    if (selectedFilter != "ALL" && selectedFilter != level) {
+        return;
+    }
+
+    const QString ts = QDateTime::currentDateTime().toString("hh:mm:ss.zzz");
+    const QString payloadHex = payload.isEmpty() ? QString() : QString::fromLatin1(payload.toHex(' ')).toUpper();
+    QString line = QString("[%1] [%2]").arg(ts, level);
+    if (!payloadHex.isEmpty()) {
+        line += QString(" %1").arg(payloadHex);
+    }
+    if (!message.isEmpty()) {
+        line += QString(" | %1").arg(message);
+    }
+    serialMonitorOutput_->appendPlainText(line);
+}
+
+void MainWindow::toggleControlPage(int pageIndex, const QString &title)
+{
+    if (controlCard_ == nullptr) {
+        return;
+    }
+    const bool expanded = controlCard_->isVisible() && controlCard_->maximumWidth() > 0;
+    if (expanded && activeControlPage_ == pageIndex) {
+        hideControlCard();
+        return;
+    }
+    showControlCard(pageIndex, title);
+}
+
 void MainWindow::showControlCard(int pageIndex, const QString &title)
 {
     if (controlCard_ == nullptr || controlToolBox_ == nullptr || controlCardAnim_ == nullptr) {
@@ -964,6 +1070,7 @@ void MainWindow::showControlCard(int pageIndex, const QString &title)
     if (pageIndex >= 0 && pageIndex < controlToolBox_->count()) {
         controlToolBox_->setCurrentIndex(pageIndex);
         controlCardTitle_->setText(title.isEmpty() ? controlToolBox_->itemText(pageIndex) : title);
+        activeControlPage_ = pageIndex;
     }
 
     controlCard_->setVisible(true);
@@ -988,6 +1095,7 @@ void MainWindow::hideControlCard()
     const int startWidth = qMax(0, controlCard_->maximumWidth());
     if (startWidth == 0) {
         controlCard_->setVisible(false);
+        activeControlPage_ = -1;
         return;
     }
     controlCardAnim_->setStartValue(startWidth);
@@ -1005,6 +1113,7 @@ void MainWindow::onControlCardAnimationFinished()
         controlCard_->setVisible(false);
         controlCard_->setMaximumWidth(0);
         controlCard_->setMinimumWidth(0);
+        activeControlPage_ = -1;
         return;
     }
     controlCard_->setVisible(true);

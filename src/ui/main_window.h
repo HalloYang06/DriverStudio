@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <QByteArray>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
@@ -64,6 +65,9 @@ private slots:
     void onOpenWaveformClicked();
     void onSendCommandClicked();
     void onClearLogClicked();
+    void onSerialMonitorClearClicked();
+    void onSerialMonitorPauseClicked();
+    void onSerialMonitorFilterChanged(int index);
     void onControlCardAnimationFinished();
 
     void onTelemetryTick();
@@ -78,6 +82,8 @@ private:
     void applyTheme(const QString &themeId);
     void refreshStatus(const QString &message);
     void appendLog(const QString &message, const QString &level = "INFO");
+    void appendSerialFrameLog(const QString &direction, const QByteArray &payload, const QString &message = QString());
+    void toggleControlPage(int pageIndex, const QString &title);
     void showControlCard(int pageIndex, const QString &title = QString());
     void hideControlCard();
     bool parseTokenU16(const QString &token, quint16 *value) const;
@@ -92,6 +98,7 @@ private:
     QLabel *responseLabel_{nullptr};
 
     QComboBox *busCombo_{nullptr};
+    QComboBox *baudRateCombo_{nullptr};
     QCheckBox *simulationModeCheck_{nullptr};
     QSpinBox *nodeIdSpin_{nullptr};
     QPushButton *connectButton_{nullptr};
@@ -156,7 +163,15 @@ private:
     QLineEdit *commandInput_{nullptr};
     QPushButton *sendCommandButton_{nullptr};
     QPushButton *clearLogButton_{nullptr};
+    QPlainTextEdit *serialMonitorOutput_{nullptr};
+    QComboBox *serialMonitorFilterCombo_{nullptr};
+    QPushButton *serialMonitorPauseButton_{nullptr};
+    QPushButton *serialMonitorClearButton_{nullptr};
+    QWidget *serialMonitorPanel_{nullptr};
     QWidget *logPanel_{nullptr};
+    int activeControlPage_{-1};
+    bool serialMonitorPaused_{false};
+    int serialMonitorMaxLines_{3000};
 
     QString currentThemeId_{"engineering"};
     QString workspacePath_;

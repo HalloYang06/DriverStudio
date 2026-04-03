@@ -126,3 +126,50 @@ Token 覆盖：
 3. `界面与波形`
 4. `运行状态`
 5. `帮助`
+
+## 7. MainWindow 联调 UI 扩展（2026-04-03，阶段A）
+
+### 7.1 新增控件与状态
+
+- `QComboBox* baudRateCombo_`：RS485 波特率选择（默认 921600）。
+- `QPlainTextEdit* serialMonitorOutput_`：串口监视文本区。
+- `QComboBox* serialMonitorFilterCombo_`：串口监视过滤（ALL/TX/RX/ERROR）。
+- `QPushButton* serialMonitorPauseButton_`：监视暂停/继续。
+- `QPushButton* serialMonitorClearButton_`：监视清空。
+- `int activeControlPage_`：当前展开卡片页记录。
+
+### 7.2 新增接口
+
+- `void appendSerialFrameLog(const QString& direction, const QByteArray& payload, const QString& message = QString())`
+- `void toggleControlPage(int pageIndex, const QString& title)`
+- `void onSerialMonitorClearClicked()`
+- `void onSerialMonitorPauseClicked()`
+- `void onSerialMonitorFilterChanged(int index)`
+
+### 7.3 行为变化
+
+1. 同页图标再次点击会收起卡片。
+2. 日志图标同时切换业务日志区与串口监视区。
+3. `buildConfig()` 中 RS485 波特率从 UI 下拉值读取。
+
+## 7. MainWindow 联调 UI API（2026-04-03，阶段A）
+
+### 7.1 新增控件与状态
+
+- `QComboBox* baudRateCombo_`：RS485 波特率下拉。
+- `QPlainTextEdit* serialMonitorOutput_`：串口原始打印区。
+- `QComboBox* serialMonitorFilterCombo_`：串口监视过滤（ALL/TX/RX/ERROR）。
+- `QPushButton* serialMonitorPauseButton_`：串口监视暂停/继续。
+- `QPushButton* serialMonitorClearButton_`：清空串口监视。
+- `int activeControlPage_`：当前卡片页索引。
+
+### 7.2 新增方法
+
+- `void appendSerialFrameLog(const QString& direction, const QByteArray& payload, const QString& message = QString())`
+- `void toggleControlPage(int pageIndex, const QString& title)`
+
+### 7.3 新增槽函数
+
+- `onSerialMonitorClearClicked()`
+- `onSerialMonitorPauseClicked()`
+- `onSerialMonitorFilterChanged(int index)`

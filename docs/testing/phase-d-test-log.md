@@ -70,3 +70,25 @@ Phase D 已完成仪表盘编排、主题与工作区能力，满足可视化体
 结论：
 
 卡片抽屉式控制面板改造未引入自动化回归失败。
+
+## 6. 增量测试记录（2026-04-03，阶段A）
+
+测试目标：
+
+1. 验证波特率下拉、卡片二次点击收起、串口监视区 UI 能力已接入。
+2. 验证新增 UI 逻辑未破坏现有构建和自动化测试。
+
+执行命令：
+
+- `C:/Qt/Tools/CMake_64/bin/cmake.exe --build build_phased`
+- `C:/Qt/Tools/CMake_64/bin/ctest.exe --test-dir build_phased --output-on-failure`
+
+执行结果：
+
+1. 构建成功（`main_window.h/.cpp` 增量改造后链接通过）。
+2. `1/1 Test #1: phase_d_unit_tests ... Passed`
+3. `100% tests passed, 0 tests failed out of 1`
+
+结论：
+
+阶段 A 的 UI 联调能力改造稳定通过回归。
