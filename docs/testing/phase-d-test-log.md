@@ -154,6 +154,7 @@ Phase D 已完成仪表盘编排、主题与工作区能力，满足可视化体
 1. 构建通过（`main_window.cpp`、`waveform_window.cpp`、`trend_widget.cpp` 编译链接成功）。
 2. `1/1 Test #1: phase_d_unit_tests ... Passed`
 3. `100% tests passed, 0 tests failed out of 1`
+4. 波形弹窗标题与按钮文字显示正常（无乱码）。
 
 手工验证清单：
 

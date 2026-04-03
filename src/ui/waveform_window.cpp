@@ -1,4 +1,4 @@
-#include "ui/waveform_window.h"
+ï»¿#include "ui/waveform_window.h"
 
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -8,7 +8,7 @@
 WaveformWindow::WaveformWindow(QWidget *parent)
     : QDialog(parent)
 {
-    setWindowTitle("²¨ÐÎ²é¿´");
+    setWindowTitle(QString::fromUtf16(u"\u6CE2\u5F62\u67E5\u770B"));
     resize(980, 620);
 
     auto *layout = new QVBoxLayout(this);
@@ -21,7 +21,7 @@ WaveformWindow::WaveformWindow(QWidget *parent)
         trends_.push_back(trend);
         layout->addWidget(trend, 1);
     }
-    clearButton_ = new QPushButton("Çå¿Õ²¨ÐÎ", this);
+    clearButton_ = new QPushButton(QString::fromUtf16(u"\u6E05\u7A7A\u6CE2\u5F62"), this);
     layout->addWidget(clearButton_);
 
     connect(clearButton_, &QPushButton::clicked, this, &WaveformWindow::onClearClicked);

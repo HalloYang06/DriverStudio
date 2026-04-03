@@ -65,3 +65,4 @@
 3. 波形窗口升级为多通道动态标题显示，支持按通道配置喂数。
 4. 数据源支持 `speed/position/current/fault/0x寄存器地址`，并接入寄存器缓存映射。
 5. 修复卡片页签切换后收起判定问题：`QToolBox` 页变化会同步当前活动页。
+6. 修复波形弹窗文字乱码：`waveform_window.cpp` 转为 UTF-8 并改用 Unicode 转义文案。

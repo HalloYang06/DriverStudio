@@ -205,6 +205,7 @@ Token 覆盖：
 
 - `void appendSamples(const QVector<double>& values)`
 - `void configureChannels(const QStringList& names)`
+- 文案构造改为 Unicode 转义（避免源码编码导致的中文乱码）
 
 ### 11.3 TrendWidget 扩展
 
