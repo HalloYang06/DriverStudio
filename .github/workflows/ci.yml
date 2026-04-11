@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/ci.yml
+      - CMakeLists.txt
+      - resource/**
+      - src/**
+      - tests/**
+  pull_request:
+    paths:
+      - .github/workflows/ci.yml
+      - CMakeLists.txt
+      - resource/**
+      - src/**
+      - tests/**
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            qt_host: windows
+          - name: Linux
+            os: ubuntu-latest
+            qt_host: linux
+          - name: macOS
+            os: macos-latest
+            qt_host: mac
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt 6 on Windows
+        if: runner.os == 'Windows'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.11.0
+          host: windows
+          target: desktop
+          arch: win64_mingw
+          dir: C:/Qt
+          tools: tools_mingw1310,qt.tools.win64_mingw1310
+          cache: true
+          install-deps: true
+
+      - name: Install Qt 6 on Linux and macOS
+        if: runner.os != 'Windows'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.11.0
+          host: ${{ matrix.qt_host }}
+          target: desktop
+          cache: true
+          install-deps: true
+
+      - name: Configure CMake
+        run: >
+          cmake -S . -B build -G Ninja
+          -D CMAKE_BUILD_TYPE=Release
+          -D CMAKE_PREFIX_PATH="${{ env.QT_ROOT_DIR }}"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run tests
+        run: ctest --test-dir build --build-config Release --output-on-failure
