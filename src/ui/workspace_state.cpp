@@ -35,6 +35,8 @@ QJsonObject workspaceToJson(const WorkspaceSnapshot &snapshot)
 {
     QJsonObject root;
     root["themeId"] = snapshot.themeId;
+    root["accentId"] = snapshot.accentId;
+    root["activeWorkbench"] = snapshot.activeWorkbench;
 
     QJsonArray panels;
     for (const PanelState &panel : snapshot.panels) {
@@ -53,6 +55,8 @@ std::optional<WorkspaceSnapshot> workspaceFromJson(const QJsonObject &json, QStr
 {
     WorkspaceSnapshot snapshot;
     snapshot.themeId = json.value("themeId").toString("engineering");
+    snapshot.accentId = json.value("accentId").toString("green");
+    snapshot.activeWorkbench = json.value("activeWorkbench").toString("connection");
 
     const QJsonArray panels = json.value("panels").toArray();
     for (const QJsonValue &value : panels) {

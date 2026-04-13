@@ -15,6 +15,8 @@ struct PanelState {
 
 struct WorkspaceSnapshot {
     QString themeId;
+    QString accentId{"green"};
+    QString activeWorkbench{"connection"};
     QVector<PanelState> panels;
 };
 

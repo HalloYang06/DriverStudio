@@ -455,6 +455,8 @@ void WorkspaceStateTest::saveAndLoadShouldRoundTrip()
 
     WorkspaceSnapshot snapshot;
     snapshot.themeId = "engineering";
+    snapshot.accentId = "orange";
+    snapshot.activeWorkbench = "motor_control";
     snapshot.panels = {
         {"speed_gauge", QRect(10, 20, 200, 150), true},
         {"trend", QRect(40, 60, 300, 180), false},
@@ -467,6 +469,8 @@ void WorkspaceStateTest::saveAndLoadShouldRoundTrip()
     const auto loaded = loadWorkspaceFromFile(path, &error);
     QVERIFY2(loaded.has_value(), qPrintable(error));
     QCOMPARE(loaded->themeId, QString("engineering"));
+    QCOMPARE(loaded->accentId, QString("orange"));
+    QCOMPARE(loaded->activeWorkbench, QString("motor_control"));
     QCOMPARE(loaded->panels.size(), 2);
     QCOMPARE(loaded->panels.at(0).id, QString("speed_gauge"));
     QCOMPARE(loaded->panels.at(1).visible, false);
@@ -495,6 +499,7 @@ class ThemeManagerTest : public QObject {
 private slots:
     void themeTokensShouldContainRequiredFields();
     void styleSheetShouldContainPrimaryColor();
+    void accentPaletteShouldOverridePrimaryColor();
 };
 
 void ThemeManagerTest::themeTokensShouldContainRequiredFields()
@@ -518,6 +523,15 @@ void ThemeManagerTest::styleSheetShouldContainPrimaryColor()
     const QString sheet = buildAppStyleSheet(tokens);
     QVERIFY(sheet.contains(tokens.colorPrimary));
     QVERIFY(sheet.contains(tokens.bgSurface));
+}
+
+void ThemeManagerTest::accentPaletteShouldOverridePrimaryColor()
+{
+    QVERIFY(availableAccentIds().contains("orange"));
+
+    const ThemeTokens tokens = themeTokens("engineering", "orange");
+    QCOMPARE(tokens.colorPrimary, QString("#FF9F1C"));
+    QVERIFY(buildAppStyleSheet(tokens).contains("#FF9F1C"));
 }
 
 int main(int argc, char **argv)

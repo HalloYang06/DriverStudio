@@ -18,6 +18,7 @@ struct ThemeTokens {
 };
 
 QStringList availableThemeIds();
-ThemeTokens themeTokens(const QString &themeId);
+QStringList availableAccentIds();
+ThemeTokens themeTokens(const QString &themeId, const QString &accentId = QString());
 bool isThemeSupported(const QString &themeId);
 QString buildAppStyleSheet(const ThemeTokens &tokens);

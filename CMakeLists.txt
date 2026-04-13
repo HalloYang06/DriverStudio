@@ -69,7 +69,7 @@ set(TEST_SOURCES
 
 add_executable(DriverStudioTests ${TEST_SOURCES})
 target_include_directories(DriverStudioTests PRIVATE src tests)
-target_link_libraries(DriverStudioTests PRIVATE Qt6::Core Qt6::Test)
+target_link_libraries(DriverStudioTests PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test)
 
 add_test(NAME phase_d_unit_tests COMMAND DriverStudioTests)
 

@@ -2,7 +2,9 @@
     <qresource prefix="/icons">
         <file>com.png</file>
         <file>config.png</file>
+        <file>control.png</file>
         <file>help.png</file>
+        <file>huadao.jpg</file>
         <file>logs.png</file>
         <file>monitor.png</file>
         <file>run.png</file>

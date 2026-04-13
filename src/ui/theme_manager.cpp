@@ -4,6 +4,13 @@
 
 namespace {
 
+struct AccentTokens {
+    QString id;
+    QString primary;
+    QString warn;
+    QString error;
+};
+
 QHash<QString, ThemeTokens> buildThemeMap()
 {
     return {
@@ -14,6 +21,12 @@ QHash<QString, ThemeTokens> buildThemeMap()
 }
 
 const QHash<QString, ThemeTokens> kThemes = buildThemeMap();
+const QHash<QString, AccentTokens> kAccents = {
+    {"green", {"green", "#00A896", "#FFB703", "#D00000"}},
+    {"orange", {"orange", "#FF9F1C", "#FFBF69", "#D62828"}},
+    {"blue", {"blue", "#00A6FB", "#7FDBFF", "#E63946"}},
+    {"red", {"red", "#D7263D", "#FF9F1C", "#8D0801"}},
+};
 
 } // namespace
 
@@ -22,9 +35,20 @@ QStringList availableThemeIds()
     return kThemes.keys();
 }
 
-ThemeTokens themeTokens(const QString &themeId)
+QStringList availableAccentIds()
 {
-    return kThemes.value(themeId, kThemes.value("engineering"));
+    return {"green", "orange", "blue", "red"};
+}
+
+ThemeTokens themeTokens(const QString &themeId, const QString &accentId)
+{
+    ThemeTokens tokens = kThemes.value(themeId, kThemes.value("engineering"));
+    const QString resolvedAccentId = accentId.isEmpty() ? QString("green") : accentId;
+    const AccentTokens accent = kAccents.value(resolvedAccentId, kAccents.value("green"));
+    tokens.colorPrimary = accent.primary;
+    tokens.colorWarn = accent.warn;
+    tokens.colorError = accent.error;
+    return tokens;
 }
 
 bool isThemeSupported(const QString &themeId)
