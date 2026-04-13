@@ -26,6 +26,7 @@ set(DRIVER_STUDIO_SOURCES
     src/factory/transport_factory.cpp
     src/factory/protocol_adapter_factory.cpp
     src/motor/modbus_motor_protocol_profile.cpp
+    src/service/justfloat_stream_parser.cpp
     src/service/motor_control_service.cpp
     src/service/session_service.cpp
     src/service/simulation_data_source.cpp
@@ -33,6 +34,8 @@ set(DRIVER_STUDIO_SOURCES
     src/ui/theme_manager.cpp
     src/ui/dashboard_panel.cpp
     src/ui/dashboard_canvas.cpp
+    src/ui/waveform_channel_model.cpp
+    src/ui/waveform_workspace.cpp
     src/ui/waveform_window.cpp
     src/ui/widgets/gauge_widget.cpp
     src/ui/widgets/multi_channel_trend_widget.cpp
@@ -64,11 +67,16 @@ set(TEST_SOURCES
     src/factory/transport_factory.cpp
     src/factory/protocol_adapter_factory.cpp
     src/motor/modbus_motor_protocol_profile.cpp
+    src/service/justfloat_stream_parser.cpp
     src/service/motor_control_service.cpp
     src/service/session_service.cpp
     src/service/simulation_data_source.cpp
     src/ui/workspace_state.cpp
     src/ui/theme_manager.cpp
+    src/ui/waveform_channel_model.cpp
+    src/ui/waveform_workspace.cpp
+    src/ui/waveform_window.cpp
+    src/ui/widgets/multi_channel_trend_widget.cpp
 )
 
 add_executable(DriverStudioTests ${TEST_SOURCES})

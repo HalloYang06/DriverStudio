@@ -19,6 +19,8 @@ public:
 
     void setChannelColor(int channel, const QColor &color);
     QVector<QColor> channelColors() const;
+    void setChannelVisibility(const QVector<bool> &visibleStates);
+    QVector<QVector<double>> samples() const;
 
     void setDisplayRange(double minValue, double maxValue);
     void clearDisplayRange();
@@ -41,6 +43,7 @@ private:
 
     QStringList names_{};
     QVector<QColor> colors_{};
+    QVector<bool> visibleStates_{};
     QVector<QVector<double>> samples_{};
 
     int maxSamples_{8000};

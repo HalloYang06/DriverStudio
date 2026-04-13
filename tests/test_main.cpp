@@ -9,8 +9,11 @@
 #include "protocol/modbus_rtu_adapter.h"
 #include "service/motor_control_service.h"
 #include "service/session_service.h"
+#include "service/justfloat_stream_parser.h"
 #include "transport/simulated_transport.h"
 #include "ui/theme_manager.h"
+#include "ui/waveform_channel_model.h"
+#include "ui/waveform_workspace.h"
 #include "ui/workspace_state.h"
 
 #include <QFile>
@@ -528,6 +531,57 @@ void MotorControlServiceTest::startMotionShouldRoundTripThroughSimulation()
     QVERIFY(telemetry.moving);
 }
 
+class JustFloatStreamParserTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void pushBytesShouldParseFloatFrameWithFooter();
+    void appendFrameShouldGrowChannelModelBeyondSix();
+    void exportCsvShouldIncludeVisibleChannelHeaders();
+};
+
+void JustFloatStreamParserTest::pushBytesShouldParseFloatFrameWithFooter()
+{
+    JustFloatStreamParser parser;
+
+    QByteArray frame;
+    const float values[] = {1.0f, 2.5f, -3.0f};
+    frame.append(reinterpret_cast<const char *>(&values[0]), 4);
+    frame.append(reinterpret_cast<const char *>(&values[1]), 4);
+    frame.append(reinterpret_cast<const char *>(&values[2]), 4);
+    frame.append(QByteArray::fromHex("0000807F"));
+
+    const auto parsed = parser.pushBytes(frame);
+    QVERIFY(parsed.has_value());
+    QCOMPARE(parsed->size(), 3);
+    QCOMPARE(parsed->at(0), 1.0f);
+    QCOMPARE(parsed->at(1), 2.5f);
+    QCOMPARE(parsed->at(2), -3.0f);
+}
+
+void JustFloatStreamParserTest::appendFrameShouldGrowChannelModelBeyondSix()
+{
+    WaveformChannelModel model;
+    model.resetToDefaultChannels();
+    model.appendFrame({1, 2, 3, 4, 5, 6, 7, 8});
+
+    QCOMPARE(model.channelCount(), 8);
+    QCOMPARE(model.channelName(6), QString("CH7"));
+    QCOMPARE(model.channelName(7), QString("CH8"));
+}
+
+void JustFloatStreamParserTest::exportCsvShouldIncludeVisibleChannelHeaders()
+{
+    WaveformChannelModel model;
+    model.resetToDefaultChannels();
+    model.setChannelVisible(1, false);
+    model.appendFrame({10, 20, 30, 40, 50, 60});
+
+    const QByteArray csv = model.exportCsv();
+    QVERIFY(csv.startsWith("sample,CH1,CH3,CH4,CH5,CH6"));
+    QVERIFY(!csv.contains(",CH2,"));
+}
+
 class WorkspaceStateTest : public QObject {
     Q_OBJECT
 
@@ -660,6 +714,10 @@ int main(int argc, char **argv)
     }
     {
         MotorControlServiceTest tc;
+        status |= QTest::qExec(&tc, argc, argv);
+    }
+    {
+        JustFloatStreamParserTest tc;
         status |= QTest::qExec(&tc, argc, argv);
     }
     {

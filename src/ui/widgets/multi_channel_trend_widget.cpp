@@ -43,10 +43,13 @@ void MultiChannelTrendWidget::configureChannels(const QStringList &names, const 
 
     names_ = names.isEmpty() ? QStringList({"CH1"}) : names;
     colors_.clear();
+    const QVector<bool> oldVisibleStates = visibleStates_;
+    visibleStates_.clear();
     samples_.resize(names_.size());
 
     for (int i = 0; i < names_.size(); ++i) {
         colors_.push_back(i < colors.size() ? colors.at(i) : fallbackColor(i));
+        visibleStates_.push_back(i < oldVisibleStates.size() ? oldVisibleStates.at(i) : true);
         if (i < oldSamples.size()) {
             samples_[i] = oldSamples.at(i);
         }
@@ -97,6 +100,21 @@ void MultiChannelTrendWidget::setChannelColor(int channel, const QColor &color)
 QVector<QColor> MultiChannelTrendWidget::channelColors() const
 {
     return colors_;
+}
+
+void MultiChannelTrendWidget::setChannelVisibility(const QVector<bool> &visibleStates)
+{
+    visibleStates_.clear();
+    visibleStates_.reserve(samples_.size());
+    for (int i = 0; i < samples_.size(); ++i) {
+        visibleStates_.push_back(i < visibleStates.size() ? visibleStates.at(i) : true);
+    }
+    update();
+}
+
+QVector<QVector<double>> MultiChannelTrendWidget::samples() const
+{
+    return samples_;
 }
 
 void MultiChannelTrendWidget::setDisplayRange(double minValue, double maxValue)
@@ -187,7 +205,11 @@ void MultiChannelTrendWidget::resolveValueRange(int startIndex, int endIndex, do
         double localMin = 0.0;
         double localMax = 0.0;
 
-        for (const QVector<double> &series : samples_) {
+        for (int ch = 0; ch < samples_.size(); ++ch) {
+            if (ch < visibleStates_.size() && !visibleStates_.at(ch)) {
+                continue;
+            }
+            const QVector<double> &series = samples_.at(ch);
             if (series.isEmpty()) {
                 continue;
             }
@@ -269,6 +291,9 @@ QString MultiChannelTrendWidget::buildHoverText(int sampleIndex) const
     parts.push_back(QString("样本=%1").arg(sampleIndex));
 
     for (int ch = 0; ch < samples_.size(); ++ch) {
+        if (ch < visibleStates_.size() && !visibleStates_.at(ch)) {
+            continue;
+        }
         if (sampleIndex < 0 || sampleIndex >= samples_.at(ch).size()) {
             continue;
         }
@@ -311,6 +336,9 @@ void MultiChannelTrendWidget::paintEvent(QPaintEvent *)
 
     const int visible = endIndex - startIndex + 1;
     for (int ch = 0; ch < samples_.size(); ++ch) {
+        if (ch < visibleStates_.size() && !visibleStates_.at(ch)) {
+            continue;
+        }
         const QVector<double> &series = samples_.at(ch);
         if (series.isEmpty()) {
             continue;
@@ -347,6 +375,9 @@ void MultiChannelTrendWidget::paintEvent(QPaintEvent *)
     qreal legendX = plot.left();
     qreal legendY = 10.0;
     for (int ch = 0; ch < names_.size(); ++ch) {
+        if (ch < visibleStates_.size() && !visibleStates_.at(ch)) {
+            continue;
+        }
         const QColor color = ch < colors_.size() ? colors_.at(ch) : fallbackColor(ch);
         const QRectF colorRect(legendX, legendY, 12, 12);
         painter.fillRect(colorRect, color);
@@ -374,6 +405,9 @@ void MultiChannelTrendWidget::paintEvent(QPaintEvent *)
         painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
 
         for (int ch = 0; ch < samples_.size(); ++ch) {
+            if (ch < visibleStates_.size() && !visibleStates_.at(ch)) {
+                continue;
+            }
             if (hoverSampleIndex_ < 0 || hoverSampleIndex_ >= samples_.at(ch).size()) {
                 continue;
             }

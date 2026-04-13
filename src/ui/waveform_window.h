@@ -5,8 +5,7 @@
 #include <QStringList>
 #include <QVector>
 
-class MultiChannelTrendWidget;
-class QPushButton;
+class WaveformWorkspace;
 
 class WaveformWindow : public QDialog {
     Q_OBJECT
@@ -18,12 +17,6 @@ public:
     void appendSamples(const QVector<double> &values);
     void configureChannels(const QStringList &names, const QVector<QColor> &colors = {});
 
-private slots:
-    void onClearClicked();
-    void onResetViewClicked();
-
 private:
-    MultiChannelTrendWidget *trend_{nullptr};
-    QPushButton *clearButton_{nullptr};
-    QPushButton *resetViewButton_{nullptr};
+    WaveformWorkspace *workspace_{nullptr};
 };
