@@ -1,5 +1,6 @@
 #include "service/session_service.h"
 
+#include <algorithm>
 #include <utility>
 
 bool SessionService::start(const BusSessionConfig &config, bool simulationMode, QString *error)
@@ -12,7 +13,7 @@ bool SessionService::start(const BusSessionConfig &config, bool simulationMode, 
 
     if (transport_ == nullptr || adapter_ == nullptr) {
         if (error != nullptr) {
-            *error = "Œﬁ∑®¥¥Ω®Õ®–≈ªÚ–≠“È∂‘œÛ";
+            *error = "ÔøΩﬁ∑ÔøΩÔøΩÔøΩÔøΩÔøΩÕ®ÔøΩ≈ªÔøΩ–≠ÔøΩÔøΩÔøΩÔøΩÔøΩ";
         }
         return false;
     }
@@ -40,7 +41,7 @@ bool SessionService::sendCommand(const Command &command, ProtocolResponse *respo
 {
     if (!running_ || transport_ == nullptr || adapter_ == nullptr) {
         if (error != nullptr) {
-            *error = "ª·ª∞Œ¥∆Ù∂Ø";
+            *error = "ÔøΩ·ª∞Œ¥ÔøΩÔøΩÔøΩÔøΩ";
         }
         return false;
     }
@@ -51,45 +52,60 @@ bool SessionService::sendCommand(const Command &command, ProtocolResponse *respo
     const ByteBuffer request = adapter_->buildRequest(commandWithNode);
     if (request.isEmpty()) {
         if (error != nullptr) {
-            *error = "√¸¡ÓππΩ® ß∞‹£¨«ÎºÏ≤Èπ¶ƒ‹¬Î∫Õ≤Œ ˝";
+            *error = "ÔøΩÔøΩÔøΩÓππÔøΩÔøΩ ßÔøΩ‹£ÔøΩÔøΩÔøΩÔøΩÈπ¶ÔøΩÔøΩÔøΩÔøΩÕ≤ÔøΩÔøΩÔøΩ";
         }
         if (rawFrameObserver_) {
-            rawFrameObserver_("ERROR", {}, "√¸¡ÓππΩ® ß∞‹");
+            rawFrameObserver_("ERROR", {}, "ÔøΩÔøΩÔøΩÓππÔøΩÔøΩ ßÔøΩÔøΩ");
         }
         return false;
     }
     if (rawFrameObserver_) {
         rawFrameObserver_("TX", request, {});
     }
-    if (!transport_->send(request, error)) {
-        if (rawFrameObserver_) {
-            rawFrameObserver_("ERROR", {}, error != nullptr ? *error : "∑¢ÀÕ ß∞‹");
+
+    const int totalAttempts = std::max(1, config_.retryCount + 1);
+    QString lastError;
+
+    for (int attempt = 1; attempt <= totalAttempts; ++attempt) {
+        QString attemptError;
+        if (!transport_->send(request, &attemptError)) {
+            lastError = attemptError.isEmpty() ? "ÔøΩÔøΩÔøΩÔøΩ ßÔøΩÔøΩ" : attemptError;
+            if (rawFrameObserver_) {
+                rawFrameObserver_("ERROR", {}, QString("ÔøΩÔøΩ%1/%2ÔøΩŒ∑ÔøΩÔøΩÔøΩ ßÔøΩÔøΩ: %3").arg(attempt).arg(totalAttempts).arg(lastError));
+            }
+            continue;
         }
-        return false;
+
+        auto buffer = transport_->receive(config_.requestTimeoutMs, &attemptError);
+        if (!buffer.has_value()) {
+            lastError = attemptError.isEmpty() ? "ÔøΩÔøΩÔøΩÔøΩ ßÔøΩÔøΩ" : attemptError;
+            if (rawFrameObserver_) {
+                rawFrameObserver_("ERROR", {}, QString("ÔøΩÔøΩ%1/%2ÔøΩŒΩÔøΩÔøΩÔøΩ ßÔøΩÔøΩ: %3").arg(attempt).arg(totalAttempts).arg(lastError));
+            }
+            continue;
+        }
+        if (rawFrameObserver_) {
+            rawFrameObserver_("RX", *buffer, {});
+        }
+
+        const ProtocolResponse parsed = adapter_->parseResponse(*buffer);
+        if (response != nullptr) {
+            *response = parsed;
+        }
+        if (parsed.success) {
+            return true;
+        }
+
+        lastError = parsed.errorMessage.isEmpty() ? "–≠ÔøΩÔøΩÔøΩÔøΩ”¶ ßÔøΩÔøΩ" : parsed.errorMessage;
+        if (rawFrameObserver_) {
+            rawFrameObserver_("ERROR", {}, QString("ÔøΩÔøΩ%1/%2ÔøΩŒΩÔøΩÔøΩÔøΩ ßÔøΩÔøΩ: %3").arg(attempt).arg(totalAttempts).arg(lastError));
+        }
     }
 
-    auto buffer = transport_->receive(config_.requestTimeoutMs, error);
-    if (!buffer.has_value()) {
-        if (rawFrameObserver_) {
-            rawFrameObserver_("ERROR", {}, error != nullptr ? *error : "Ω” ’ ß∞‹");
-        }
-        return false;
+    if (error != nullptr) {
+        *error = lastError.isEmpty() ? "–≠ÔøΩÔøΩÔøΩÔøΩ”¶ ßÔøΩÔøΩ" : lastError;
     }
-    if (rawFrameObserver_) {
-        rawFrameObserver_("RX", *buffer, {});
-    }
-
-    const ProtocolResponse parsed = adapter_->parseResponse(*buffer);
-    if (response != nullptr) {
-        *response = parsed;
-    }
-    if (!parsed.success && error != nullptr && error->isEmpty()) {
-        *error = parsed.errorMessage.isEmpty() ? "–≠“ÈœÏ”¶ ß∞‹" : parsed.errorMessage;
-    }
-    if (!parsed.success && rawFrameObserver_) {
-        rawFrameObserver_("ERROR", {}, parsed.errorMessage.isEmpty() ? "–≠“ÈœÏ”¶ ß∞‹" : parsed.errorMessage);
-    }
-    return parsed.success;
+    return false;
 }
 
 void SessionService::setRawFrameObserver(RawFrameObserver observer)

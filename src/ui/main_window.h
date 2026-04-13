@@ -49,6 +49,7 @@ private slots:
     void onReadInputClicked();
     void onWriteSingleClicked();
     void onWriteMultipleClicked();
+    void onRs485QuickStartClicked();
     void onRs485MonitorClicked();
     void onRs485MonitorTick();
 
@@ -131,6 +132,7 @@ private:
     QPushButton *readInputButton_{nullptr};
     QPushButton *writeSingleButton_{nullptr};
     QPushButton *writeMultipleButton_{nullptr};
+    QPushButton *rs485QuickStartButton_{nullptr};
     QPushButton *rs485MonitorButton_{nullptr};
 
     QSpinBox *canIndexSpin_{nullptr};
@@ -217,4 +219,5 @@ private:
     QTimer canMonitorTimer_{};
     bool rs485MonitorRunning_{false};
     bool canMonitorRunning_{false};
+    int rs485MonitorPhase_{0};
 };

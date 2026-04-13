@@ -152,8 +152,12 @@ RawError ModbusRtuAdapter::mapError(const RawError &rawError) const
         mapped.message = "非法数据值";
     } else if (rawError.code == 0x04) {
         mapped.message = "从站设备故障";
+    } else if (rawError.code == 0x05) {
+        mapped.message = "从站确认";
     } else if (rawError.code == 0x06) {
         mapped.message = "从站忙";
+    } else if (rawError.code == 0x08) {
+        mapped.message = "存储奇偶校验错误";
     }
     return mapped;
 }

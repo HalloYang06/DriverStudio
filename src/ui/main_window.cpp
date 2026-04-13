@@ -19,6 +19,8 @@
 #include <QToolBox>
 #include <QVBoxLayout>
 
+#include <cstring>
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -104,6 +106,33 @@ QString channelColorButtonStyle(const QColor &color)
                    "min-width:70px;"
                    "}")
         .arg(validColor.name(QColor::HexRgb));
+}
+
+float decodeModbusFloatFromWords(quint16 highWord, quint16 lowWord)
+{
+    const quint32 packed = (static_cast<quint32>(highWord) << 16) | static_cast<quint32>(lowWord);
+    float value = 0.0f;
+    std::memcpy(&value, &packed, sizeof(value));
+    return value;
+}
+
+bool tryDecodeFloatFromCache(const QMap<quint16, quint16> &cache, quint16 startAddr, double *value)
+{
+    if (!cache.contains(startAddr) || !cache.contains(static_cast<quint16>(startAddr + 1))) {
+        return false;
+    }
+    const float decoded = decodeModbusFloatFromWords(cache.value(startAddr), cache.value(static_cast<quint16>(startAddr + 1)));
+    if (value != nullptr) {
+        *value = static_cast<double>(decoded);
+    }
+    return true;
+}
+
+QVector<quint16> encodeModbusFloatToWords(float value)
+{
+    quint32 packed = 0;
+    std::memcpy(&packed, &value, sizeof(value));
+    return {static_cast<quint16>((packed >> 16) & 0xFFFFU), static_cast<quint16>(packed & 0xFFFFU)};
 }
 
 } // namespace
@@ -241,6 +270,7 @@ MainWindow::MainWindow(QWidget *parent)
     readInputButton_ = new QPushButton("读输入寄存器(0x04)", modbusPage);
     writeSingleButton_ = new QPushButton("写单寄存器(0x06)", modbusPage);
     writeMultipleButton_ = new QPushButton("写多寄存器(0x10)", modbusPage);
+    rs485QuickStartButton_ = new QPushButton("一键联调序列", modbusPage);
     rs485MonitorButton_ = new QPushButton("启动RS485监控", modbusPage);
 
     modbusLayout->addWidget(new QLabel("地址", modbusPage), 0, 0);
@@ -253,8 +283,9 @@ MainWindow::MainWindow(QWidget *parent)
     modbusLayout->addWidget(readInputButton_, 4, 0, 1, 2);
     modbusLayout->addWidget(writeSingleButton_, 5, 0, 1, 2);
     modbusLayout->addWidget(writeMultipleButton_, 6, 0, 1, 2);
-    modbusLayout->addWidget(rs485MonitorButton_, 7, 0, 1, 2);
-    modbusLayout->setRowStretch(8, 1);
+    modbusLayout->addWidget(rs485QuickStartButton_, 7, 0, 1, 2);
+    modbusLayout->addWidget(rs485MonitorButton_, 8, 0, 1, 2);
+    modbusLayout->setRowStretch(9, 1);
 
     auto *canPage = new QWidget(controlToolBox_);
     auto *canLayout = new QGridLayout(canPage);
@@ -417,6 +448,9 @@ MainWindow::MainWindow(QWidget *parent)
         "监视页支持新增/删除通道，并支持自定义通道名称与数据源。\n\n"
         "串口调试助手指令:\n"
         "read <addr> <count> (0x03)\nreadi <addr> <count> (0x04)\nwrite <addr> <value>\nwritem <addr> <v1> <v2> ...\n"
+        "m1state | m1pos | m1velo | m1curr\n"
+        "motor <0|1> | move <0|1>\n"
+        "setposf <float> | setvelof <float>\n"
         "通道源示例: speed / position / current / fault / 0x2000\n\n"
         "canread <index> <sub>\ncanwrite <index> <sub> <value>\ncanrpdo <value>\n"
         "cantpdo | heartbeat | emcy <code> | emcyread | nmt <state>");
@@ -560,6 +594,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(readInputButton_, &QPushButton::clicked, this, &MainWindow::onReadInputClicked);
     connect(writeSingleButton_, &QPushButton::clicked, this, &MainWindow::onWriteSingleClicked);
     connect(writeMultipleButton_, &QPushButton::clicked, this, &MainWindow::onWriteMultipleClicked);
+    connect(rs485QuickStartButton_, &QPushButton::clicked, this, &MainWindow::onRs485QuickStartClicked);
     connect(rs485MonitorButton_, &QPushButton::clicked, this, &MainWindow::onRs485MonitorClicked);
 
     connect(canNmtButton_, &QPushButton::clicked, this, &MainWindow::onCanNmtClicked);
@@ -601,8 +636,9 @@ MainWindow::MainWindow(QWidget *parent)
     appendLog("图标化卡片控制台已启用。");
     appendSerialFrameLog("INFO", {}, "串口监视区已就绪，等待 TX/RX 帧。");
     refreshAvailablePorts(true, false);
-    addChannelButton_->setEnabled(activeChannelCount_ < maxChannelCount_);
-    removeChannelButton_->setEnabled(activeChannelCount_ > 1);
+        // 实链路下USB-485适配器和系统调度抖动更明显，适当放宽超时与重试提升联调稳定性。
+        config.requestTimeoutMs = 300;
+        config.retryCount = 2;
     onApplyChannelConfigClicked();
 
     if (QFileInfo::exists(workspacePath_)) {
@@ -827,6 +863,7 @@ void MainWindow::onConnectClicked()
         connectButton_->setText("连接会话");
         setModbusControlsEnabled(false);
         setCanControlsEnabled(false);
+        registerCache_.clear();
         refreshStatus("状态: 已断开");
         appendLog("连接已断开。");
         return;
@@ -919,6 +956,57 @@ void MainWindow::onWriteMultipleClicked()
     executeCommand(command, "写多寄存器");
 }
 
+void MainWindow::onRs485QuickStartClicked()
+{
+    if (!ensureRs485Connected()) {
+        return;
+    }
+
+    const float targetPos = static_cast<float>(valueSpin_->value());
+
+    Command enableCmd;
+    enableCmd.commandCode = 0x06;
+    enableCmd.index = 0x0202;
+    enableCmd.words = {1};
+    if (!executeCommand(enableCmd, "联调序列-电机使能")) {
+        return;
+    }
+
+    Command setPosCmd;
+    setPosCmd.commandCode = 0x10;
+    setPosCmd.index = 0x0301;
+    setPosCmd.words = encodeModbusFloatToWords(targetPos);
+    if (!executeCommand(setPosCmd, "联调序列-写目标位置")) {
+        return;
+    }
+
+    Command moveCmd;
+    moveCmd.commandCode = 0x06;
+    moveCmd.index = 0x0203;
+    moveCmd.words = {1};
+    if (!executeCommand(moveCmd, "联调序列-触发运动")) {
+        return;
+    }
+
+    Command posCmd;
+    posCmd.commandCode = 0x04;
+    posCmd.index = 0x0101;
+    posCmd.words = {2};
+    executeCommand(posCmd, "联调序列-读位置");
+
+    Command veloCmd;
+    veloCmd.commandCode = 0x04;
+    veloCmd.index = 0x0103;
+    veloCmd.words = {2};
+    executeCommand(veloCmd, "联调序列-读速度");
+
+    Command currCmd;
+    currCmd.commandCode = 0x04;
+    currCmd.index = 0x0105;
+    currCmd.words = {2};
+    executeCommand(currCmd, "联调序列-读电流");
+}
+
 void MainWindow::onRs485MonitorClicked()
 {
     if (!ensureRs485Connected()) {
@@ -927,9 +1015,10 @@ void MainWindow::onRs485MonitorClicked()
 
     rs485MonitorRunning_ = !rs485MonitorRunning_;
     if (rs485MonitorRunning_) {
+        rs485MonitorPhase_ = 0;
         rs485MonitorTimer_.start();
         rs485MonitorButton_->setText("停止RS485监控");
-        refreshStatus("状态: RS485 监控中 (200ms 周期)");
+        refreshStatus("状态: RS485 监控中 (位置/速度/电流/状态, 200ms 周期)");
     } else {
         rs485MonitorTimer_.stop();
         rs485MonitorButton_->setText("启动RS485监控");
@@ -940,10 +1029,33 @@ void MainWindow::onRs485MonitorClicked()
 void MainWindow::onRs485MonitorTick()
 {
     Command command;
-    command.commandCode = 0x03;
-    command.index = static_cast<quint16>(addressSpin_->value());
-    command.words = {static_cast<quint16>(quantitySpin_->value())};
-    executeCommand(command, "RS485监控读取");
+    switch (rs485MonitorPhase_ % 4) {
+    case 0:
+        command.commandCode = 0x04;
+        command.index = 0x0101;
+        command.words = {2};
+        executeCommand(command, "RS485监控-位置");
+        break;
+    case 1:
+        command.commandCode = 0x04;
+        command.index = 0x0103;
+        command.words = {2};
+        executeCommand(command, "RS485监控-速度");
+        break;
+    case 2:
+        command.commandCode = 0x04;
+        command.index = 0x0105;
+        command.words = {2};
+        executeCommand(command, "RS485监控-电流");
+        break;
+    default:
+        command.commandCode = 0x03;
+        command.index = 0x0001;
+        command.words = {1};
+        executeCommand(command, "RS485监控-状态");
+        break;
+    }
+    ++rs485MonitorPhase_;
 }
 
 void MainWindow::onCanNmtClicked()
@@ -1152,7 +1264,35 @@ void MainWindow::onOpenWaveformClicked()
 
 void MainWindow::onTelemetryTick()
 {
-    const TelemetrySnapshot snapshot = dataSource_.next();
+    TelemetrySnapshot snapshot{};
+    const bool simulationEnabled = simulationModeCheck_ != nullptr && simulationModeCheck_->isChecked();
+    const bool useLiveSession = session_.isRunning() && !simulationEnabled;
+
+    if (simulationEnabled || !session_.isRunning()) {
+        snapshot = dataSource_.next();
+    } else if (hasLastSnapshot_) {
+        snapshot = lastSnapshot_;
+    }
+
+    const bool useRs485Cache = useLiveSession
+        && static_cast<BusType>(busCombo_->currentData().toInt()) == BusType::Rs485
+        && !simulationEnabled;
+    if (useRs485Cache) {
+        double value = 0.0;
+        if (tryDecodeFloatFromCache(registerCache_, 0x0101, &value)) {
+            snapshot.positionDeg = value;
+        }
+        if (tryDecodeFloatFromCache(registerCache_, 0x0103, &value)) {
+            snapshot.speedRpm = value;
+        }
+        if (tryDecodeFloatFromCache(registerCache_, 0x0105, &value)) {
+            snapshot.currentA = value;
+        }
+        if (registerCache_.contains(0x0001)) {
+            const bool moveDone = registerCache_.value(0x0001, 0) != 0;
+            snapshot.faultActive = !moveDone;
+        }
+    }
     lastSnapshot_ = snapshot;
     hasLastSnapshot_ = true;
     telemetryLabel_->setText(QString("Telemetry: speed=%1 rpm, position=%2 deg, current=%3 A, fault=%4")
@@ -1344,6 +1484,17 @@ bool MainWindow::executeCommand(const Command &command, const QString &operation
         for (int i = 0; i < response.words.size(); ++i) {
             const quint16 addr = static_cast<quint16>(command.index + i);
             registerCache_[addr] = response.words.at(i);
+        }
+
+        if (command.commandCode == 0x04 && response.words.size() >= 2) {
+            const float value = decodeModbusFloatFromWords(response.words.at(0), response.words.at(1));
+            if (command.index == 0x0101) {
+                appendLog(QString("位置反馈: %1").arg(value, 0, 'f', 4), "RX");
+            } else if (command.index == 0x0103) {
+                appendLog(QString("速度反馈: %1").arg(value, 0, 'f', 4), "RX");
+            } else if (command.index == 0x0105) {
+                appendLog(QString("电流反馈(iq): %1").arg(value, 0, 'f', 4), "RX");
+            }
         }
     } else if (command.commandCode == 0x06 && !command.words.isEmpty()) {
         registerCache_[command.index] = command.words.first();
@@ -1654,6 +1805,100 @@ void MainWindow::executeTextCommand(const QString &line)
         c.index = addr;
         c.words = values;
         executeCommand(c, "CMD写多寄存器");
+        return;
+    }
+
+    if (cmd == "m1state") {
+        Command c;
+        c.commandCode = 0x03;
+        c.index = 0x0001;
+        c.words = {1};
+        executeCommand(c, "CMD读M1状态");
+        return;
+    }
+
+    if (cmd == "m1pos") {
+        Command c;
+        c.commandCode = 0x04;
+        c.index = 0x0101;
+        c.words = {2};
+        executeCommand(c, "CMD读M1位置");
+        return;
+    }
+
+    if (cmd == "m1velo") {
+        Command c;
+        c.commandCode = 0x04;
+        c.index = 0x0103;
+        c.words = {2};
+        executeCommand(c, "CMD读M1速度");
+        return;
+    }
+
+    if (cmd == "m1curr") {
+        Command c;
+        c.commandCode = 0x04;
+        c.index = 0x0105;
+        c.words = {2};
+        executeCommand(c, "CMD读M1电流");
+        return;
+    }
+
+    if (cmd == "motor" && parts.size() == 2) {
+        quint16 enable = 0;
+        if (!parseTokenU16(parts.at(1), &enable) || enable > 1) {
+            usage("motor <0|1>");
+            return;
+        }
+        Command c;
+        c.commandCode = 0x06;
+        c.index = 0x0202;
+        c.words = {enable};
+        executeCommand(c, "CMD电机使能");
+        return;
+    }
+
+    if (cmd == "move" && parts.size() == 2) {
+        quint16 trigger = 0;
+        if (!parseTokenU16(parts.at(1), &trigger) || trigger > 1) {
+            usage("move <0|1>");
+            return;
+        }
+        Command c;
+        c.commandCode = 0x06;
+        c.index = 0x0203;
+        c.words = {trigger};
+        executeCommand(c, "CMD运动触发");
+        return;
+    }
+
+    if (cmd == "setposf" && parts.size() == 2) {
+        bool ok = false;
+        const float target = parts.at(1).toFloat(&ok);
+        if (!ok) {
+            usage("setposf <float>");
+            return;
+        }
+        Command c;
+        c.commandCode = 0x10;
+        c.index = 0x0301;
+        c.words = encodeModbusFloatToWords(target);
+        executeCommand(c, "CMD写目标位置(float)");
+        return;
+    }
+
+    if (cmd == "setvelof" && parts.size() == 2) {
+        bool ok = false;
+        const float target = parts.at(1).toFloat(&ok);
+        if (!ok) {
+            usage("setvelof <float>");
+            return;
+        }
+        Command c;
+        c.commandCode = 0x10;
+        c.index = 0x0303;
+        c.words = encodeModbusFloatToWords(target);
+        executeCommand(c, "CMD写目标速度(float)");
         return;
     }
 
