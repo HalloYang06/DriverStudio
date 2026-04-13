@@ -37,6 +37,11 @@ set(DRIVER_STUDIO_SOURCES
     src/ui/waveform_channel_model.cpp
     src/ui/waveform_workspace.cpp
     src/ui/waveform_window.cpp
+    src/ui/workbench/connection_panel.cpp
+    src/ui/workbench/motor_control_panel.cpp
+    src/ui/workbench/diagnostics_panel.cpp
+    src/ui/workbench/logs_panel.cpp
+    src/ui/workbench/settings_panel.cpp
     src/ui/widgets/gauge_widget.cpp
     src/ui/widgets/multi_channel_trend_widget.cpp
     src/ui/widgets/trend_widget.cpp
@@ -76,6 +81,11 @@ set(TEST_SOURCES
     src/ui/waveform_channel_model.cpp
     src/ui/waveform_workspace.cpp
     src/ui/waveform_window.cpp
+    src/ui/workbench/connection_panel.cpp
+    src/ui/workbench/motor_control_panel.cpp
+    src/ui/workbench/diagnostics_panel.cpp
+    src/ui/workbench/logs_panel.cpp
+    src/ui/workbench/settings_panel.cpp
     src/ui/widgets/multi_channel_trend_widget.cpp
 )
 

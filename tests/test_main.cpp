@@ -14,10 +14,16 @@
 #include "ui/theme_manager.h"
 #include "ui/waveform_channel_model.h"
 #include "ui/waveform_workspace.h"
+#include "ui/workbench/motor_control_panel.h"
+#include "ui/workbench/settings_panel.h"
 #include "ui/workspace_state.h"
 
+#include <QApplication>
+#include <QComboBox>
 #include <QFile>
 #include <QMap>
+#include <QPushButton>
+#include <QTabWidget>
 #include <QTemporaryDir>
 
 class BusSessionConfigTest : public QObject {
@@ -582,6 +588,57 @@ void JustFloatStreamParserTest::exportCsvShouldIncludeVisibleChannelHeaders()
     QVERIFY(!csv.contains(",CH2,"));
 }
 
+class MotorControlPanelTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void capabilitiesShouldDisableUnsupportedActions();
+    void tuningPageShouldExposeThreeTabs();
+};
+
+void MotorControlPanelTest::capabilitiesShouldDisableUnsupportedActions()
+{
+    MotorControlPanel panel;
+    MotorCapabilities capabilities;
+    capabilities.supportsSetZero = false;
+    capabilities.supportsClearFault = false;
+
+    panel.setCapabilities(capabilities);
+
+    auto *setZeroButton = panel.findChild<QPushButton *>("setZeroButton");
+    auto *clearFaultButton = panel.findChild<QPushButton *>("clearFaultButton");
+    QVERIFY(setZeroButton != nullptr);
+    QVERIFY(clearFaultButton != nullptr);
+    QVERIFY(!setZeroButton->isEnabled());
+    QVERIFY(!clearFaultButton->isEnabled());
+}
+
+void MotorControlPanelTest::tuningPageShouldExposeThreeTabs()
+{
+    MotorControlPanel panel;
+    auto *tabs = panel.findChild<QTabWidget *>("motorControlTabs");
+    QVERIFY(tabs != nullptr);
+    QCOMPARE(tabs->tabText(0), QString("鏉╂劕濮╅崨鎴掓姢"));
+    QCOMPARE(tabs->tabText(1), QString("娑撳骞嗛崣鍌涙殶"));
+    QCOMPARE(tabs->tabText(2), QString("閸欏倹鏆熸０鍕啎"));
+}
+
+class SettingsPanelTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void accentSelectorShouldExposeApprovedPalette();
+};
+
+void SettingsPanelTest::accentSelectorShouldExposeApprovedPalette()
+{
+    SettingsPanel panel;
+    auto *accentCombo = panel.findChild<QComboBox *>("accentCombo");
+    QVERIFY(accentCombo != nullptr);
+    QCOMPARE(accentCombo->count(), 4);
+    QCOMPARE(accentCombo->itemData(0).toString(), QString("green"));
+}
+
 class WorkspaceStateTest : public QObject {
     Q_OBJECT
 
@@ -678,6 +735,7 @@ void ThemeManagerTest::accentPaletteShouldOverridePrimaryColor()
 
 int main(int argc, char **argv)
 {
+    QApplication app(argc, argv);
     int status = 0;
 
     {
@@ -718,6 +776,14 @@ int main(int argc, char **argv)
     }
     {
         JustFloatStreamParserTest tc;
+        status |= QTest::qExec(&tc, argc, argv);
+    }
+    {
+        MotorControlPanelTest tc;
+        status |= QTest::qExec(&tc, argc, argv);
+    }
+    {
+        SettingsPanelTest tc;
         status |= QTest::qExec(&tc, argc, argv);
     }
     {
