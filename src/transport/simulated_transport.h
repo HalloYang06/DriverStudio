@@ -22,6 +22,7 @@ private:
     ByteBuffer buildExceptionFrame(quint8 nodeId, quint8 functionCode, quint8 exceptionCode) const;
     void initRegisters();
     void initCanObjects();
+    void writeHoldingRegister(quint16 address, quint16 value);
     static quint32 canObjectKey(quint16 index, quint8 subIndex);
 
     bool opened_{false};

@@ -4,14 +4,17 @@
 #include "core/canopen_codec.h"
 #include "core/modbus_rtu_codec.h"
 #include "factory/transport_factory.h"
+#include "motor/modbus_motor_protocol_profile.h"
 #include "protocol/canopen_adapter.h"
 #include "protocol/modbus_rtu_adapter.h"
+#include "service/motor_control_service.h"
 #include "service/session_service.h"
 #include "transport/simulated_transport.h"
 #include "ui/theme_manager.h"
 #include "ui/workspace_state.h"
 
 #include <QFile>
+#include <QMap>
 #include <QTemporaryDir>
 
 class BusSessionConfigTest : public QObject {
@@ -440,6 +443,91 @@ void CanSessionLoopTest::missingObjectShouldReturnMappedError()
     QVERIFY(error.contains("对象不存在"));
 }
 
+class ModbusMotorProtocolProfileTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void startMotionShouldBuildExpectedWriteSequence();
+    void readTuningShouldDecodeCentralizedRegisterBlock();
+};
+
+void ModbusMotorProtocolProfileTest::startMotionShouldBuildExpectedWriteSequence()
+{
+    ModbusMotorProtocolProfile profile;
+
+    MotorMotionCommand motion;
+    motion.mode = MotorControlMode::Position;
+    motion.targetPositionDeg = 90.0;
+    motion.targetSpeedRpm = 320.0;
+    motion.targetCurrentA = 1.5;
+    motion.acceleration = 600.0;
+    motion.deceleration = 500.0;
+    motion.runTimeMs = 1500.0;
+
+    const QVector<Command> commands = profile.buildStartMotion(motion, 1);
+    QCOMPARE(commands.size(), 6);
+    QCOMPARE(commands.at(0).index, static_cast<quint16>(0x0301));
+    QCOMPARE(commands.at(1).index, static_cast<quint16>(0x0303));
+    QCOMPARE(commands.at(2).index, static_cast<quint16>(0x0305));
+    QCOMPARE(commands.back().index, static_cast<quint16>(0x0203));
+}
+
+void ModbusMotorProtocolProfileTest::readTuningShouldDecodeCentralizedRegisterBlock()
+{
+    QMap<quint16, quint16> cache{
+        {0x0401, 0x3F80}, {0x0402, 0x0000},
+        {0x0403, 0x4000}, {0x0404, 0x0000},
+        {0x0405, 0x4040}, {0x0406, 0x0000},
+        {0x0411, 0x3FC0}, {0x0412, 0x0000},
+        {0x0413, 0x4020}, {0x0414, 0x0000},
+        {0x0415, 0x4060}, {0x0416, 0x0000},
+        {0x0421, 0x4080}, {0x0422, 0x0000},
+        {0x0423, 0x40A0}, {0x0424, 0x0000},
+        {0x0425, 0x40C0}, {0x0426, 0x0000},
+    };
+
+    ModbusMotorProtocolProfile profile;
+    const ThreeLoopTuning tuning = profile.decodeTuning(cache);
+
+    QCOMPARE(tuning.currentKp, 1.0);
+    QCOMPARE(tuning.speedKi, 2.5);
+    QCOMPARE(tuning.positionAccelerationFeedforward, 6.0);
+}
+
+class MotorControlServiceTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void startMotionShouldRoundTripThroughSimulation();
+};
+
+void MotorControlServiceTest::startMotionShouldRoundTripThroughSimulation()
+{
+    BusSessionConfig config;
+    config.busType = BusType::Rs485;
+    config.nodeId = 1;
+
+    SessionService session;
+    QString error;
+    QVERIFY2(session.start(config, true, &error), qPrintable(error));
+
+    MotorControlService service(&session);
+    MotorMotionCommand motion;
+    motion.mode = MotorControlMode::Position;
+    motion.targetPositionDeg = 180.0;
+    motion.targetSpeedRpm = 400.0;
+    motion.targetCurrentA = 2.0;
+    motion.acceleration = 800.0;
+    motion.deceleration = 800.0;
+    motion.runTimeMs = 500.0;
+
+    QVERIFY2(service.startMotion(motion, &error), qPrintable(error));
+
+    MotorTelemetry telemetry;
+    QVERIFY2(service.refreshTelemetry(&telemetry, &error), qPrintable(error));
+    QVERIFY(telemetry.moving);
+}
+
 class WorkspaceStateTest : public QObject {
     Q_OBJECT
 
@@ -564,6 +652,14 @@ int main(int argc, char **argv)
     }
     {
         CanSessionLoopTest tc;
+        status |= QTest::qExec(&tc, argc, argv);
+    }
+    {
+        ModbusMotorProtocolProfileTest tc;
+        status |= QTest::qExec(&tc, argc, argv);
+    }
+    {
+        MotorControlServiceTest tc;
         status |= QTest::qExec(&tc, argc, argv);
     }
     {

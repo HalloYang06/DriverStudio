@@ -125,3 +125,11 @@ LinkHealth SessionService::health() const
     }
     return transport_->health();
 }
+
+std::optional<BusSessionConfig> SessionService::currentConfig() const
+{
+    if (!running_) {
+        return std::nullopt;
+    }
+    return config_;
+}

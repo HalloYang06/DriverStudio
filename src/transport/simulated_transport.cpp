@@ -4,6 +4,7 @@
 
 #include "core/canopen_codec.h"
 #include "core/modbus_rtu_codec.h"
+#include "motor/modbus_motor_register_map.h"
 
 namespace {
 
@@ -142,7 +143,7 @@ ByteBuffer SimulatedTransport::handleRs485Request(const ByteBuffer &request, QSt
     if (functionCode == 0x06) {
         const quint16 address = toWord(request, 2);
         const quint16 value = toWord(request, 4);
-        holdingRegisters_.insert(address, value);
+        writeHoldingRegister(address, value);
 
         ByteBuffer response = request.left(6);
         modbusAppendCrc(&response);
@@ -161,7 +162,7 @@ ByteBuffer SimulatedTransport::handleRs485Request(const ByteBuffer &request, QSt
         for (quint16 i = 0; i < quantity; ++i) {
             const int offset = 7 + i * 2;
             const quint16 value = toWord(request, offset);
-            holdingRegisters_.insert(static_cast<quint16>(start + i), value);
+            writeHoldingRegister(static_cast<quint16>(start + i), value);
         }
 
         ByteBuffer response;
@@ -305,6 +306,60 @@ void SimulatedTransport::initRegisters()
     holdingRegisters_.insert(0x0202, 0);
     holdingRegisters_.insert(0x0301, 0);
     holdingRegisters_.insert(0x0302, 0);
+
+    using namespace ModbusMotorRegisterMap;
+    holdingRegisters_.insert(kFaultFlag, 0);
+    holdingRegisters_.insert(kEnable, 0);
+    holdingRegisters_.insert(kStartMotion, 0);
+    holdingRegisters_.insert(kSetZero, 0);
+    holdingRegisters_.insert(kClearFault, 0);
+    holdingRegisters_.insert(kControlMode, static_cast<quint16>(0));
+    holdingRegisters_.insert(kMoving, static_cast<quint16>(0));
+    holdingRegisters_.insert(kAcceleration, 0);
+    holdingRegisters_.insert(static_cast<quint16>(kAcceleration + 1), 0);
+    holdingRegisters_.insert(kDeceleration, 0);
+    holdingRegisters_.insert(static_cast<quint16>(kDeceleration + 1), 0);
+    holdingRegisters_.insert(kRunTimeMs, 0);
+    holdingRegisters_.insert(static_cast<quint16>(kRunTimeMs + 1), 0);
+    holdingRegisters_.insert(kCurrentLoopKp, 0x3F80);
+    holdingRegisters_.insert(static_cast<quint16>(kCurrentLoopKp + 1), 0x0000);
+    holdingRegisters_.insert(kCurrentLoopKi, 0x4000);
+    holdingRegisters_.insert(static_cast<quint16>(kCurrentLoopKi + 1), 0x0000);
+    holdingRegisters_.insert(kCurrentLoopKf, 0x4040);
+    holdingRegisters_.insert(static_cast<quint16>(kCurrentLoopKf + 1), 0x0000);
+    holdingRegisters_.insert(kSpeedLoopKp, 0x3FC0);
+    holdingRegisters_.insert(static_cast<quint16>(kSpeedLoopKp + 1), 0x0000);
+    holdingRegisters_.insert(kSpeedLoopKi, 0x4020);
+    holdingRegisters_.insert(static_cast<quint16>(kSpeedLoopKi + 1), 0x0000);
+    holdingRegisters_.insert(kSpeedLoopKf, 0x4060);
+    holdingRegisters_.insert(static_cast<quint16>(kSpeedLoopKf + 1), 0x0000);
+    holdingRegisters_.insert(kPositionLoopKp, 0x4080);
+    holdingRegisters_.insert(static_cast<quint16>(kPositionLoopKp + 1), 0x0000);
+    holdingRegisters_.insert(kPositionLoopVelocityFeedforward, 0x40A0);
+    holdingRegisters_.insert(static_cast<quint16>(kPositionLoopVelocityFeedforward + 1), 0x0000);
+    holdingRegisters_.insert(kPositionLoopAccelerationFeedforward, 0x40C0);
+    holdingRegisters_.insert(static_cast<quint16>(kPositionLoopAccelerationFeedforward + 1), 0x0000);
+
+    inputRegisters_.insert(kCurrentFeedback, 0x3FC0);
+    inputRegisters_.insert(static_cast<quint16>(kCurrentFeedback + 1), 0x0000);
+}
+
+void SimulatedTransport::writeHoldingRegister(quint16 address, quint16 value)
+{
+    holdingRegisters_.insert(address, value);
+
+    using namespace ModbusMotorRegisterMap;
+    if (address == kStartMotion) {
+        holdingRegisters_.insert(kMoving, value == 0 ? 0 : 1);
+    } else if (address == kClearFault && value != 0) {
+        holdingRegisters_.insert(kFaultFlag, 0);
+    } else if (address == kTargetPosition || address == static_cast<quint16>(kTargetPosition + 1)) {
+        inputRegisters_.insert(static_cast<quint16>(kPositionFeedback + (address - kTargetPosition)), value);
+    } else if (address == kTargetSpeed || address == static_cast<quint16>(kTargetSpeed + 1)) {
+        inputRegisters_.insert(static_cast<quint16>(kSpeedFeedback + (address - kTargetSpeed)), value);
+    } else if (address == kTargetCurrent || address == static_cast<quint16>(kTargetCurrent + 1)) {
+        inputRegisters_.insert(static_cast<quint16>(kCurrentFeedback + (address - kTargetCurrent)), value);
+    }
 }
 
 void SimulatedTransport::initCanObjects()

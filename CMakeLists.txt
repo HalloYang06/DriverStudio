@@ -25,6 +25,8 @@ set(DRIVER_STUDIO_SOURCES
     src/protocol/ethercat_coe_adapter.cpp
     src/factory/transport_factory.cpp
     src/factory/protocol_adapter_factory.cpp
+    src/motor/modbus_motor_protocol_profile.cpp
+    src/service/motor_control_service.cpp
     src/service/session_service.cpp
     src/service/simulation_data_source.cpp
     src/ui/workspace_state.cpp
@@ -61,6 +63,8 @@ set(TEST_SOURCES
     src/protocol/ethercat_coe_adapter.cpp
     src/factory/transport_factory.cpp
     src/factory/protocol_adapter_factory.cpp
+    src/motor/modbus_motor_protocol_profile.cpp
+    src/service/motor_control_service.cpp
     src/service/session_service.cpp
     src/service/simulation_data_source.cpp
     src/ui/workspace_state.cpp

@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include <QString>
 
@@ -22,6 +23,7 @@ public:
 
     bool isRunning() const;
     LinkHealth health() const;
+    std::optional<BusSessionConfig> currentConfig() const;
 
 private:
     BusSessionConfig config_{};
