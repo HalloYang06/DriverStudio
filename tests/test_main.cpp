@@ -11,6 +11,7 @@
 #include "service/session_service.h"
 #include "service/justfloat_stream_parser.h"
 #include "transport/simulated_transport.h"
+#include "ui/main_window.h"
 #include "ui/theme_manager.h"
 #include "ui/waveform_channel_model.h"
 #include "ui/waveform_workspace.h"
@@ -25,6 +26,7 @@
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QToolButton>
 
 class BusSessionConfigTest : public QObject {
     Q_OBJECT
@@ -639,6 +641,49 @@ void SettingsPanelTest::accentSelectorShouldExposeApprovedPalette()
     QCOMPARE(accentCombo->itemData(0).toString(), QString("green"));
 }
 
+class MainWindowWorkbenchTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void clickingWorkbenchIconShouldShowOnlyMatchingPanel();
+    void workspaceSaveLoadShouldRestoreAccentAndActiveWorkbench();
+};
+
+void MainWindowWorkbenchTest::clickingWorkbenchIconShouldShowOnlyMatchingPanel()
+{
+    MainWindow window;
+    window.show();
+
+    auto *motorButton = window.findChild<QToolButton *>("navMotorControlButton");
+    auto *diagnosticsButton = window.findChild<QToolButton *>("navDiagnosticsButton");
+    auto *motorPanel = window.findChild<QWidget *>("motorControlPanel");
+    auto *diagnosticsPanel = window.findChild<QWidget *>("diagnosticsPanel");
+
+    QVERIFY(motorButton != nullptr);
+    QVERIFY(diagnosticsButton != nullptr);
+    QVERIFY(motorPanel != nullptr);
+    QVERIFY(diagnosticsPanel != nullptr);
+
+    QTest::mouseClick(motorButton, Qt::LeftButton);
+    QVERIFY(motorPanel->isVisible());
+    QVERIFY(!diagnosticsPanel->isVisible());
+
+    QTest::mouseClick(diagnosticsButton, Qt::LeftButton);
+    QVERIFY(!motorPanel->isVisible());
+    QVERIFY(diagnosticsPanel->isVisible());
+}
+
+void MainWindowWorkbenchTest::workspaceSaveLoadShouldRestoreAccentAndActiveWorkbench()
+{
+    MainWindow window;
+    window.activateWorkbenchForTest("diagnostics");
+    window.applyThemeSelectionForTest("engineering", "blue");
+
+    const WorkspaceSnapshot snapshot = window.captureWorkspaceSnapshotForTest();
+    QCOMPARE(snapshot.activeWorkbench, QString("diagnostics"));
+    QCOMPARE(snapshot.accentId, QString("blue"));
+}
+
 class WorkspaceStateTest : public QObject {
     Q_OBJECT
 
@@ -784,6 +829,10 @@ int main(int argc, char **argv)
     }
     {
         SettingsPanelTest tc;
+        status |= QTest::qExec(&tc, argc, argv);
+    }
+    {
+        MainWindowWorkbenchTest tc;
         status |= QTest::qExec(&tc, argc, argv);
     }
     {

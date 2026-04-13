@@ -87,6 +87,7 @@ set(TEST_SOURCES
     src/ui/workbench/logs_panel.cpp
     src/ui/workbench/settings_panel.cpp
     src/ui/widgets/multi_channel_trend_widget.cpp
+    src/ui/main_window.cpp
 )
 
 add_executable(DriverStudioTests ${TEST_SOURCES})
