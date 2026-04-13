@@ -358,3 +358,33 @@ RS485 仿真补充：
 - `0x0001`（03 保持寄存器）
 - `0x0101/0x0103`（04 输入寄存器）
 - `0x0201/0x0301`（写寄存器区）
+
+## 15. Motor Workbench API (2026-04-13)
+
+### 15.1 MotorControlService
+
+Business-level single-motor control API used by the focused Motor Control workbench:
+
+- `bool applyQuickAction(MotorQuickAction action, QString* error = nullptr)`
+- `bool startMotion(const MotorMotionCommand& motion, QString* error = nullptr)`
+- `bool stopMotion(QString* error = nullptr)`
+- `bool refreshTelemetry(MotorTelemetry* telemetry, QString* error = nullptr)`
+- `bool readTuning(ThreeLoopTuning* tuning, QString* error = nullptr)`
+- `bool applyTuning(const ThreeLoopTuning& tuning, QString* error = nullptr)`
+
+The first Modbus profile centralizes the business register map in `src/motor/modbus_motor_register_map.h`, including the tuning block `0x0401-0x0425`.
+
+### 15.2 WaveformWorkspace
+
+- source mode: `device_feedback` / `justfloat`
+- default interaction: `6 channels`
+- internal channel growth: supported beyond 6 channels
+- export format: CSV
+- JustFloat ingestion is scoped to the waveform workspace and is not used by the ordinary serial diagnostics log.
+
+### 15.3 Focused Workbench Shell
+
+- first-level workbenches: `connection`, `motor_control`, `waveform`, `diagnostics`, `logs`, `settings`
+- `motor_control` is a protocol-independent business panel
+- raw registers, object dictionaries, raw frames, and ordinary serial text commands belong to `diagnostics`
+- workspace snapshots persist `themeId`, `accentId`, and `activeWorkbench`

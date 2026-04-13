@@ -22,6 +22,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QFile>
+#include <QLineEdit>
 #include <QMap>
 #include <QPushButton>
 #include <QTabWidget>
@@ -684,6 +685,37 @@ void MainWindowWorkbenchTest::workspaceSaveLoadShouldRestoreAccentAndActiveWorkb
     QCOMPARE(snapshot.accentId, QString("blue"));
 }
 
+class FinalWorkbenchRegressionTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void diagnosticsShouldOwnTextCommandEntry();
+    void waveformWorkspaceShouldSwitchToJustFloatMode();
+};
+
+void FinalWorkbenchRegressionTest::diagnosticsShouldOwnTextCommandEntry()
+{
+    MainWindow window;
+    window.show();
+
+    auto *motorCommandInput = window.findChild<QLineEdit *>("motorCommandInput");
+    auto *diagnosticCommandInput = window.findChild<QLineEdit *>("diagnosticCommandInput");
+
+    QVERIFY(motorCommandInput == nullptr);
+    QVERIFY(diagnosticCommandInput != nullptr);
+}
+
+void FinalWorkbenchRegressionTest::waveformWorkspaceShouldSwitchToJustFloatMode()
+{
+    WaveformWorkspace workspace;
+    workspace.show();
+
+    auto *sourceCombo = workspace.findChild<QComboBox *>("waveformSourceCombo");
+    QVERIFY(sourceCombo != nullptr);
+    sourceCombo->setCurrentIndex(1);
+    QCOMPARE(sourceCombo->currentData().toString(), QString("justfloat"));
+}
+
 class WorkspaceStateTest : public QObject {
     Q_OBJECT
 
@@ -833,6 +865,10 @@ int main(int argc, char **argv)
     }
     {
         MainWindowWorkbenchTest tc;
+        status |= QTest::qExec(&tc, argc, argv);
+    }
+    {
+        FinalWorkbenchRegressionTest tc;
         status |= QTest::qExec(&tc, argc, argv);
     }
     {
